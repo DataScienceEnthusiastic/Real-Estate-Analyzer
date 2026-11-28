@@ -59,13 +59,16 @@ def evaluate_gate_1_affordability(
             reasons.append(f"Low emergency buffer: Leftover cash ({format_inr(post_purchase_cash, precision=1)}) is below your {investor.emergency_buffer_months_target:.0f}-month emergency fund + planned cash need ({format_inr(min_required_reserve, precision=1)}; short by {format_inr(shortfall, precision=1)}).")
         if 0.40 < foir <= 0.50:
             status = "WARN"
-            reasons.append(f"High EMI load: Monthly EMIs take up {foir * 100:.1f}% of your income (above the comfortable 40% mark).")
+            reasons.append(f"High EMI load: Monthly EMIs ({format_inr(investor.existing_monthly_emis_inr + base_emi, precision=0)}/mo) take up {foir * 100:.1f}% of your {format_inr(investor.net_monthly_income_inr, precision=1)} income (above the comfortable 40% mark).")
 
     if not reasons:
-        reasons.append(f"Pass: Monthly EMIs are comfortable at {foir * 100:.1f}% of income and leftover savings cover {metrics['buffer_months_actual']:.1f} months of expenses.")
+        reasons.append(
+            f"Pass: Monthly EMIs ({format_inr(investor.existing_monthly_emis_inr + base_emi, precision=0)}/mo) are {foir * 100:.1f}% of your {format_inr(investor.net_monthly_income_inr, precision=1)} income, "
+            f"and leftover cash ({format_inr(post_purchase_cash, precision=1)}) covers {metrics['buffer_months_actual']:.1f} months of {format_inr(monthly_obligations, precision=0)}/mo expenses."
+        )
 
     if status != "FAIL" and upfront_to_savings_pct > 85.0:
-        reasons.append(f"Concentration Note: This purchase puts {upfront_to_savings_pct:.1f}% of your cash savings into one property, which cannot be sold quickly.")
+        reasons.append(f"Concentration Note: This puts {format_inr(required_upfront_cash, precision=1)} out of {format_inr(investor.total_liquid_savings_inr, precision=1)} savings ({upfront_to_savings_pct:.1f}%) into one property that takes time to sell.")
 
     return GateResult(
         gate_number=1,
@@ -89,14 +92,19 @@ def evaluate_gate_2_downside_survival(
     """
     stressed_rate_metrics = matrix.stress_interest_rate_shock.metrics
     stressed_foir_200 = stressed_rate_metrics.get("stressed_foir_200bps", 0.0) / 100.0
+    stressed_emi_200 = stressed_rate_metrics.get("emi_plus_200bps", 0.0) + investor.existing_monthly_emis_inr
 
     vac_metrics = matrix.stress_vacancy_shock.metrics
     remaining_vac_buffer_months = vac_metrics.get("remaining_buffer_months", 0.0)
+    vac_drain_inr = vac_metrics.get("vacancy_cash_drain", 0.0)
+    vac_remaining_cash_inr = max(0.0, vac_metrics.get("post_purchase_cash", 0.0) - vac_drain_inr)
 
     # Forced exit at Year 3 recovery ratio
     yr3_exit_metrics = matrix.stress_forced_exit_year_3.metrics
     raw_yr3_recovery = yr3_exit_metrics.get("capital_recovery_pct", 0.0)
     yr3_capital_recovery_ratio = raw_yr3_recovery / 100.0 if raw_yr3_recovery > 1.0 else raw_yr3_recovery
+    yr3_cash_invested = yr3_exit_metrics.get("total_cash_invested_3yr", 0.0)
+    yr3_net_recovered = yr3_exit_metrics.get("net_recovered_3yr", 0.0)
 
     is_low_liquidity = (property_input.liquidity_tier.lower() == "low") or (property_input.quarters_to_sell > 6.0)
     has_short_horizon = holding_period_years < 5
@@ -104,11 +112,16 @@ def evaluate_gate_2_downside_survival(
 
     metrics = {
         "stressed_foir_200bps": stressed_foir_200 * 100.0,
+        "stressed_emi_200bps": stressed_emi_200,
         "remaining_buffer_months_after_vacancy": remaining_vac_buffer_months,
+        "remaining_vac_cash_inr": vac_remaining_cash_inr,
+        "vac_drain_inr": vac_drain_inr,
         "liquidity_tier": property_input.liquidity_tier,
         "quarters_to_sell": property_input.quarters_to_sell,
         "holding_period_years": holding_period_years,
         "yr3_capital_recovery_pct": yr3_capital_recovery_ratio * 100.0,
+        "yr3_cash_invested_inr": yr3_cash_invested,
+        "yr3_net_recovered_inr": yr3_net_recovered,
     }
 
     reasons: list[str] = []
@@ -120,13 +133,13 @@ def evaluate_gate_2_downside_survival(
     # 3. yr3_capital_recovery_ratio < 0.65 AND (holding_period_years < 5 OR upcoming_cash_need_inr > 0)
     if stressed_foir_200 > 0.60:
         status = "FAIL"
-        reasons.append(f"Interest rate shock risk: A +2% loan rate hike pushes your EMIs to {stressed_foir_200 * 100:.1f}% of your income, above the 60.0% danger limit.")
+        reasons.append(f"Interest rate shock risk: A +2% loan rate hike pushes EMIs to {format_inr(stressed_emi_200, precision=0)}/mo ({stressed_foir_200 * 100:.1f}% of your {format_inr(investor.net_monthly_income_inr, precision=1)} income, above 60.0% limit).")
     elif remaining_vac_buffer_months < 1.0:
         status = "FAIL"
-        reasons.append(f"Vacancy cash crunch: A 6-month empty period drops your cash buffer below 1 month ({remaining_vac_buffer_months:.1f} months left).")
+        reasons.append(f"Vacancy cash crunch: A 6-month empty period costs {format_inr(vac_drain_inr, precision=1)} extra and drops leftover cash to {format_inr(vac_remaining_cash_inr, precision=1)} ({remaining_vac_buffer_months:.1f} months left).")
     elif yr3_capital_recovery_ratio < 0.65 and (has_short_horizon or has_cash_need):
         status = "FAIL"
-        reasons.append(f"Heavy loss on early sale: A forced sale at Year 3 returns only {yr3_capital_recovery_ratio * 100:.1f}% of the cash you put in (< 65% floor), risky with a short {holding_period_years}y plan or upcoming cash need.")
+        reasons.append(f"Heavy loss on early sale: A forced Year-3 sale gives back {format_inr(yr3_net_recovered, precision=1)} out of {format_inr(yr3_cash_invested, precision=1)} put in ({yr3_capital_recovery_ratio * 100:.1f}%, < 65% floor), risky with a {holding_period_years}y plan or upcoming cash need.")
 
     # Warning conditions:
     # 1. 0.50 < stressed_foir_200bps <= 0.60
@@ -136,19 +149,23 @@ def evaluate_gate_2_downside_survival(
     if status != "FAIL":
         if 0.50 < stressed_foir_200 <= 0.60:
             status = "WARN"
-            reasons.append(f"Tight EMI cushion: A +2% rate hike pushes your EMIs to {stressed_foir_200 * 100:.1f}% of your income.")
+            reasons.append(f"Tight EMI cushion: A +2% rate hike pushes EMIs to {format_inr(stressed_emi_200, precision=0)}/mo ({stressed_foir_200 * 100:.1f}% of income).")
         if remaining_vac_buffer_months < 3.0:
             status = "WARN"
-            reasons.append(f"Thin vacancy buffer: A 6-month empty period shrinks your cash reserves to {remaining_vac_buffer_months:.1f} months.")
+            reasons.append(f"Thin vacancy buffer: A 6-month empty period costs {format_inr(vac_drain_inr, precision=1)} and leaves {format_inr(vac_remaining_cash_inr, precision=1)} ({remaining_vac_buffer_months:.1f} months).")
         if is_low_liquidity:
             status = "WARN"
             reasons.append(f"Slow resale market: Area resale speed is '{property_input.liquidity_tier}' (about {property_input.quarters_to_sell:.1f} quarters to sell, vs. 6.0-quarter comfort limit).")
         if yr3_capital_recovery_ratio < 0.75:
             status = "WARN"
-            reasons.append(f"Early-sale loss risk: A forced sale at Year 3 returns {yr3_capital_recovery_ratio * 100:.1f}% of your cash put in (below the 75.0% safe mark).")
+            reasons.append(f"Early-sale loss risk: A forced Year-3 sale returns {format_inr(yr3_net_recovered, precision=1)} out of {format_inr(yr3_cash_invested, precision=1)} put in ({yr3_capital_recovery_ratio * 100:.1f}%, below 75.0% safe mark).")
 
     if not reasons:
-        reasons.append(f"Pass: Even with a +2% rate hike, EMIs stay manageable ({stressed_foir_200 * 100:.1f}% of income), a 6-month vacancy leaves {remaining_vac_buffer_months:.1f} months of cash buffer, and Year-3 exit recovers {yr3_capital_recovery_ratio * 100:.1f}% of your cash.")
+        reasons.append(
+            f"Pass: With a +2% rate hike, EMIs are {format_inr(stressed_emi_200, precision=0)}/mo ({stressed_foir_200 * 100:.1f}% of pay); "
+            f"6-mo vacancy leaves {format_inr(vac_remaining_cash_inr, precision=1)} ({remaining_vac_buffer_months:.1f} mo buffer); "
+            f"forced Year-3 sale returns {format_inr(yr3_net_recovered, precision=1)} of {format_inr(yr3_cash_invested, precision=1)} put in ({yr3_capital_recovery_ratio * 100:.1f}%)."
+        )
 
     # Contextual Governance Advisories (Informational)
     if property_input.jurisdiction.lower() == "cantonment":
@@ -211,19 +228,25 @@ def evaluate_gate_3_yield_valuation(
     if status != "FAIL":
         if market_to_rr_ratio > 2.50:
             status = "WARN"
-            reasons.append(f"Price looks high vs. govt rate: Asking price is {market_to_rr_ratio:.2f}x the government Ready Reckoner rate (comfort limit 2.5x).")
+            reasons.append(f"Price looks high vs. govt rate: Asking price ({format_inr(property_input.agreement_value_inr, precision=1)}) is {market_to_rr_ratio:.2f}x the government Ready Reckoner rate ({format_inr(rr_market_val, precision=1)}; comfort limit 2.5x).")
         if property_input.use_case == "investment_rental" and net_rental_yield < 2.0:
             status = "WARN"
-            reasons.append(f"Low rental return: Net rental return is {net_rental_yield:.2f}% per year, below the 2.0% minimum benchmark.")
+            reasons.append(f"Low rental return: Net rent kept after expenses is {format_inr(y1_cf.noi, precision=1)}/yr ({format_inr(y1_cf.noi / 12.0, precision=0)}/mo) = {net_rental_yield:.2f}% per year on {format_inr(all_in_cost, precision=1)} cost (< 2.0% hurdle).")
         if monthly_cash_deficit > monthly_disposable_surplus and monthly_cash_deficit > 0:
             status = "WARN"
-            reasons.append(f"Monthly out-of-pocket drain: Extra monthly cost ({format_inr(monthly_cash_deficit, precision=1)}) requires dipping into other savings.")
+            reasons.append(f"Monthly out-of-pocket drain: Extra monthly cost ({format_inr(monthly_cash_deficit, precision=1)}) exceeds your spare salary ({format_inr(monthly_disposable_surplus, precision=1)}) and requires dipping into savings.")
 
     if not reasons:
-        reasons.append(f"Pass: Net rental return is {net_rental_yield:.2f}%, price vs. govt rate is reasonable ({market_to_rr_ratio:.2f}x), and monthly cash flow is manageable.")
+        reasons.append(f"Pass: Net rent kept is {format_inr(y1_cf.noi / 12.0, precision=0)}/mo ({net_rental_yield:.2f}% yield), asking price ({format_inr(property_input.agreement_value_inr, precision=1)}) vs. govt rate ({format_inr(rr_market_val, precision=1)}) is {market_to_rr_ratio:.2f}x.")
 
     if property_input.use_case == "investment_rental" and base_res.year_1_dscr is not None and base_res.year_1_dscr < 0.50:
-        reasons.append(f"Rent vs. EMI Note: Year-1 rent covers {base_res.year_1_dscr*100:.0f}% of your EMI ({base_res.year_1_dscr:.2f}x); the remaining {100-base_res.year_1_dscr*100:.0f}% must come from your salary.")
+        net_rent_mo = y1_cf.noi / 12.0
+        emi_shortfall_mo = max(0.0, base_res.loan.monthly_emi - net_rent_mo)
+        reasons.append(
+            f"Rent vs. EMI Note: Year-1 net rent ({format_inr(net_rent_mo, precision=0)}/mo) covers {base_res.year_1_dscr*100:.0f}% of your "
+            f"{format_inr(base_res.loan.monthly_emi, precision=0)} EMI; the remaining {format_inr(emi_shortfall_mo, precision=0)}/mo "
+            f"({100 - base_res.year_1_dscr*100:.0f}%) comes from your salary."
+        )
 
     return GateResult(
         gate_number=3,
@@ -288,7 +311,7 @@ def evaluate_gate_4_wealth_creation(
             reasons.append(f"Pass: Your annual return ({equity_irr:.2f}%) clears the post-tax FD + 4% extra reward target ({risk_adjusted_hurdle:.2f}%). vs. Nifty 50 ({nifty_irr_str} after tax): Property gives {format_inr(re_terminal_equity, precision=1)} vs. Nifty {format_inr(nifty_terminal, precision=1)} (difference: {base_res.nifty_benchmark.irr_spread_pct:+.2f}%).")
         else:
             status = "WARN"
-            reasons.append(f"Low extra reward: Your annual return ({equity_irr:.2f}%) beats a post-tax SBI FD ({fd_rate:.2f}%), but misses the +4% extra reward target ({risk_adjusted_hurdle:.2f}%) for property risk.")
+            reasons.append(f"Low extra reward: Your annual return ({equity_irr:.2f}%) beats post-tax SBI FD ({fd_rate:.2f}%), giving {format_inr(re_terminal_equity, precision=1)} vs. FD {format_inr(fd_terminal, precision=1)}, but misses the +4% extra reward target ({risk_adjusted_hurdle:.2f}%).")
     else:
         # self_use
         if equity_irr < fd_rate - 1.0:

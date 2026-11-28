@@ -153,27 +153,31 @@ def rank_top_localities(
         real_str = f"{base.real_equity_irr_pct:.2f}%" if base.real_equity_irr_pct is not None else "N/A"
         fd_spread = base.fd_benchmark.irr_spread_pct
 
+        emi_mo = investor.existing_monthly_emis_inr + base.loan.monthly_emi
         if post_cash >= 0:
             fit_reason = (
-                f"Budget Fit: Upfront cash {format_inr(upfront)} leaves {format_inr(post_cash)} liquid buffer "
-                f"({buffer_months:.1f} mo reserves) at a {foir_pct:.1f}% FOIR."
+                f"Budget Fit: Upfront cash {format_inr(upfront, precision=1)} leaves {format_inr(post_cash, precision=1)} safety cash "
+                f"({buffer_months:.1f} mo) with {format_inr(emi_mo, precision=0)}/mo EMI ({foir_pct:.1f}% of pay)."
             )
         else:
             fit_reason = (
-                f"Capital Stretch: Requires {format_inr(upfront)} upfront (shortfall of {format_inr(abs(post_cash))}) "
-                f"with {foir_pct:.1f}% FOIR."
+                f"Capital Stretch: Needs {format_inr(upfront, precision=1)} upfront (short by {format_inr(abs(post_cash), precision=1)}) "
+                f"with {format_inr(emi_mo, precision=0)}/mo EMI ({foir_pct:.1f}% of pay)."
             )
 
+        fd_adv_rec = base.fd_benchmark.net_wealth_advantage_inr
+        fd_adv_str = f"+{format_inr(fd_adv_rec, precision=1)}" if fd_adv_rec >= 0 else format_inr(fd_adv_rec, precision=1)
         profit_reason = (
-            f"Projected Return: {irr_str} Base IRR ({real_str} real after CPI), "
-            f"{format_inr(decomp['net_wealth_created'])} net wealth created, and {fd_spread:+.2f} pp vs post-tax FD."
+            f"Projected Profit: {irr_str} annual return ({real_str} after inflation), "
+            f"{format_inr(decomp['net_wealth_created'], precision=1)} net profit, and {fd_adv_str} ({fd_spread:+.2f}%) vs Bank FD."
         )
 
-        dscr_txt = f", DSCR {base.year_1_dscr:.2f}x" if base.year_1_dscr is not None else ""
+        y1_net_rent_mo = base.annual_cash_flows[0].noi / 12.0
+        cov_txt = f", net rent ({format_inr(y1_net_rent_mo, precision=0)}/mo) covers {base.year_1_dscr*100:.0f}% EMI" if base.year_1_dscr is not None else ""
         market_reason = (
-            f"Market Fundamentals: {prop.appreciation_rate*100:.2f}% historical CAGR, "
-            f"{base.year_1_gross_yield_pct:.2f}% gross yield{dscr_txt}, {market_to_rr:.2f}x Ready Reckoner ratio, "
-            f"and {prop.liquidity_tier.upper()} zone liquidity ({prop.quarters_to_sell:.1f} QTS)."
+            f"Market Basics: {prop.appreciation_rate*100:.1f}%/yr price growth, "
+            f"{format_inr(prop.monthly_rent_inr, precision=0)}/mo rent ({base.year_1_gross_yield_pct:.2f}%{cov_txt}), "
+            f"price {market_to_rr:.2f}x govt rate, and {prop.liquidity_tier.upper()} resale speed."
         )
 
         candidates.append(

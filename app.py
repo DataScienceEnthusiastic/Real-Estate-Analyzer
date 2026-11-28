@@ -1095,8 +1095,9 @@ if selected_zone_filter == "All Zones" and all_ranked:
 irr_display = f"{base_res.equity_irr_pct:.2f}%" if base_res.equity_irr_pct is not None else "N/A"
 real_irr_display = f"{base_res.real_equity_irr_pct:.2f}%" if base_res.real_equity_irr_pct is not None else "N/A"
 dscr_display = f"{base_res.year_1_dscr:.2f}x" if base_res.year_1_dscr is not None else "All-Cash"
+y1_net_rent_mo = base_res.annual_cash_flows[0].noi / 12.0
 rent_cov_str = (
-    f"Rent Covers {base_res.year_1_dscr*100:.0f}% of EMI"
+    f"Net Rent ({format_inr(y1_net_rent_mo, precision=0)}/mo) Covers {base_res.year_1_dscr*100:.0f}% of EMI"
     if base_res.year_1_dscr is not None
     else "Zero-Debt All-Cash"
 )
@@ -1111,30 +1112,36 @@ nifty_adv_hero = base_res.nifty_benchmark.net_wealth_advantage_inr
 if post_cash_hero < 0:
     watchout_msg = f"Upfront cash shortfall of <b>{format_inr(abs(post_cash_hero))}</b> — reduce price/LTV or save more before buying."
 elif foir_pct > 50.0:
-    watchout_msg = f"High EMI burden (<b>{foir_pct:.1f}%</b> of salary > 50% ceiling) — vulnerable to interest rate hikes."
+    watchout_msg = f"High EMI burden (<b>{format_inr(base_res.loan.monthly_emi, precision=0)}/mo = {foir_pct:.1f}%</b> of salary > 50% limit) — vulnerable to interest rate hikes."
 elif use_case == "investment_rental" and base_res.year_1_dscr is not None and base_res.year_1_dscr < 0.50:
-    watchout_msg = f"Rent covers only <b>{base_res.year_1_dscr*100:.0f}%</b> of your EMI; you must subsidize <b>{format_inr(abs(y1_monthly_cf))}/mo</b> from salary in Year 1."
+    watchout_msg = (
+        f"Net rent ({format_inr(y1_net_rent_mo, precision=0)}/mo after maintenance & vacancy) covers <b>{base_res.year_1_dscr*100:.0f}%</b> "
+        f"of your {format_inr(base_res.loan.monthly_emi, precision=0)} EMI; you must subsidize <b>{format_inr(abs(y1_monthly_cf))}/mo</b> from salary in Year 1."
+    )
 elif property_obj.liquidity_tier.lower() == "low":
     watchout_msg = f"Slow resale market in {defaults.pune_zone} Zone (~<b>{defaults.quarters_to_sell:.1f} quarters</b> inventory overhang) — plan to hold 7+ years."
 elif (base_res.equity_irr_pct or 0.0) <= base_res.fd_benchmark.annual_return_pct:
-    watchout_msg = f"Returns ({irr_display}) lag a safe bank FD ({base_res.fd_benchmark.annual_return_pct:.2f}%/yr) — only buy for personal use or negotiate a lower price."
+    watchout_msg = (
+        f"Returns ({irr_display} = {format_inr(base_res.exit.net_exit_proceeds, precision=1)}) lag a safe bank FD "
+        f"({base_res.fd_benchmark.annual_return_pct:.2f}%/yr = {format_inr(base_res.fd_benchmark.terminal_wealth_post_tax, precision=1)}) — only buy for personal use or negotiate a lower price."
+    )
 else:
     watchout_msg = "Financially balanced deal — monitor floating home loan rate changes and tenant occupancy."
 
 wallet_pocket_str = (
-    f"pay <b style='color:#fbbf24;'>{format_inr(abs(y1_monthly_cf))}/mo</b> out-of-pocket"
+    f"pay <b style='color:#fbbf24;'>{format_inr(abs(y1_monthly_cf))}/mo</b> out-of-pocket (EMI {format_inr(base_res.loan.monthly_emi, precision=0)} minus net rent {format_inr(y1_net_rent_mo, precision=0)})"
     if y1_monthly_cf < 0
     else f"pocket <b style='color:#34d399;'>+{format_inr(y1_monthly_cf)}/mo</b> surplus"
 )
 fd_cmp_str = (
-    f"<b style='color:#34d399;'>+{format_inr(fd_adv_hero)} more</b> than SBI FD"
+    f"<b style='color:#34d399;'>+{format_inr(fd_adv_hero)} more</b> than SBI FD ({format_inr(base_res.fd_benchmark.terminal_wealth_post_tax)})"
     if fd_adv_hero >= 0
-    else f"<b style='color:#f87171;'>{format_inr(abs(fd_adv_hero))} less</b> than SBI FD"
+    else f"<b style='color:#f87171;'>{format_inr(abs(fd_adv_hero))} less</b> than SBI FD ({format_inr(base_res.fd_benchmark.terminal_wealth_post_tax)})"
 )
 nifty_cmp_str = (
-    f"<b style='color:#34d399;'>+{format_inr(nifty_adv_hero)} more</b> than Nifty 50"
+    f"<b style='color:#34d399;'>+{format_inr(nifty_adv_hero)} more</b> than Nifty 50 ({format_inr(base_res.nifty_benchmark.terminal_wealth_post_tax)})"
     if nifty_adv_hero >= 0
-    else f"<b style='color:#f87171;'>{format_inr(abs(nifty_adv_hero))} less</b> than Nifty 50"
+    else f"<b style='color:#f87171;'>{format_inr(abs(nifty_adv_hero))} less</b> than Nifty 50 ({format_inr(base_res.nifty_benchmark.terminal_wealth_post_tax)})"
 )
 
 st.markdown(
@@ -1288,15 +1295,15 @@ with tab1:
         )
 
     with kpi_c5:
-        rent_cov_pct_txt = f"Covers {base_res.year_1_dscr*100:.0f}% EMI" if base_res.year_1_dscr is not None else "All-Cash"
-        dscr_hint_str = f"rent covers {base_res.year_1_dscr*100:.0f}% of your EMI" if base_res.year_1_dscr is not None else "no loan EMI needed"
-        c5_hint = f"<div class='metric-sub' style='color:#60a5fa; font-size:0.74rem; margin-top:2px;'>rent you keep after costs as % of price · {dscr_hint_str}</div>" if simple_mode else ""
+        rent_cov_pct_txt = f"Covers {base_res.year_1_dscr*100:.0f}% ({format_inr(y1_net_rent_mo, precision=0)}/mo)" if base_res.year_1_dscr is not None else "All-Cash"
+        dscr_hint_str = f"net rent ({format_inr(y1_net_rent_mo, precision=0)}) covers {base_res.year_1_dscr*100:.0f}% of EMI" if base_res.year_1_dscr is not None else "no loan EMI needed"
+        c5_hint = f"<div class='metric-sub' style='color:#60a5fa; font-size:0.74rem; margin-top:2px;'>{format_inr(base_res.annual_cash_flows[0].noi, precision=1)}/yr kept after costs · {dscr_hint_str}</div>" if simple_mode else ""
         st.markdown(
             f"""
             <div class="metric-card">
                 <div class="metric-label">Pure Rent Return (Yr 1)</div>
                 <div class="metric-value">{base_res.year_1_net_yield_pct:.2f}%</div>
-                <div class="metric-sub">Gross: {base_res.year_1_gross_yield_pct:.2f}% · {rent_cov_pct_txt}</div>
+                <div class="metric-sub">Gross {format_inr(property_obj.monthly_rent_inr, precision=0)}/mo ({base_res.year_1_gross_yield_pct:.2f}%) · {rent_cov_pct_txt}</div>
                 {c5_hint}
             </div>
             """,
@@ -1329,31 +1336,40 @@ with tab1:
         4: "Beats FD & Nifty?",
     }
 
-    # "What this means for me" one-liners computed directly from current deal state
+    # "What this means for me" one-liners computed directly from current deal state with explicit INR amounts
     g2_metrics = verdict.gates[1].metrics
     g3_metrics = verdict.gates[2].metrics
+    yr3_inv = float(g2_metrics.get("yr3_cash_invested_inr", 0.0))
+    yr3_rec_inr = float(g2_metrics.get("yr3_net_recovered_inr", 0.0))
+    yr3_rec_pct_val = float(g2_metrics.get("yr3_capital_recovery_pct", 0.0))
+    s200_emi = float(g2_metrics.get("stressed_emi_200bps", base_res.loan.monthly_emi))
+    vac_cash_left = float(g2_metrics.get("remaining_vac_cash_inr", post_cash_hero))
+    vac_mo_left = float(g2_metrics.get("remaining_buffer_months_after_vacancy", buf_months_hero))
     fd_cmp_plain = (
-        f"+{format_inr(fd_adv_hero)} ahead of a safe Bank FD"
+        f"+{format_inr(fd_adv_hero)} ahead"
         if fd_adv_hero >= 0
-        else f"{format_inr(abs(fd_adv_hero))} behind a safe Bank FD"
+        else f"{format_inr(abs(fd_adv_hero))} behind"
     )
     gate_meanings = {
         1: (
-            f"<b>What this means for me:</b> Short <b>{format_inr(abs(post_cash_hero))}</b> upfront — cannot cover down payment + fees."
+            f"<b>What this means for me:</b> Short <b>{format_inr(abs(post_cash_hero))}</b> upfront ({format_inr(base_res.loan.required_upfront_cash, precision=1)} needed vs {format_inr(investor_obj.total_liquid_savings_inr, precision=1)} savings)."
             if post_cash_hero < 0
-            else f"<b>What this means for me:</b> EMIs take <b>{foir_pct:.1f}%</b> of your salary and leave <b>{buf_months_hero:.1f} months</b> of safety cash."
+            else f"<b>What this means for me:</b> EMI is <b>{format_inr(investor_obj.existing_monthly_emis_inr + base_res.loan.monthly_emi, precision=0)}/mo</b> ({foir_pct:.1f}% of your {format_inr(investor_obj.net_monthly_income_inr, precision=1)} pay), leaving <b>{format_inr(post_cash_hero, precision=1)}</b> ({buf_months_hero:.1f} mo safety cash)."
         ),
         2: (
-            f"<b>What this means for me:</b> If loan rates rise +2%, EMIs hit <b>{float(g2_metrics.get('stressed_foir_200bps', foir_pct)):.1f}%</b> of pay; "
-            f"6-mo vacancy leaves <b>{float(g2_metrics.get('remaining_buffer_months_after_vacancy', buf_months_hero)):.1f} mo</b> cash."
+            f"<b>What this means for me:</b> At +2% loan rate, EMI rises to <b>{format_inr(s200_emi, precision=0)}/mo</b> ({float(g2_metrics.get('stressed_foir_200bps', foir_pct)):.1f}% of pay); "
+            f"6-mo vacancy leaves <b>{format_inr(vac_cash_left, precision=1)}</b> ({vac_mo_left:.1f} mo); "
+            f"forced Yr-3 sale gives <b>{format_inr(yr3_rec_inr, precision=1)}</b> of <b>{format_inr(yr3_inv, precision=1)}</b> put in ({yr3_rec_pct_val:.1f}%)."
         ),
         3: (
-            f"<b>What this means for me:</b> Price is <b>{float(g3_metrics.get('market_to_rr_ratio', 1.0)):.2f}×</b> govt rate; you pay <b>{format_inr(abs(y1_monthly_cf))}/mo</b> out-of-pocket in Year 1."
+            f"<b>What this means for me:</b> Price <b>{format_inr(base_res.acquisition.agreement_value_inr, precision=1)}</b> vs govt rate <b>{format_inr(base_res.acquisition.rr_market_value, precision=1)}</b> ({float(g3_metrics.get('market_to_rr_ratio', 1.0)):.2f}×); "
+            f"net rent ({format_inr(y1_net_rent_mo, precision=0)}/mo) leaves <b>{format_inr(abs(y1_monthly_cf))}/mo</b> top-up in Yr 1."
             if y1_monthly_cf < 0
-            else f"<b>What this means for me:</b> Price is <b>{float(g3_metrics.get('market_to_rr_ratio', 1.0)):.2f}×</b> govt rate; rent leaves <b>+{format_inr(y1_monthly_cf)}/mo</b> spare in Year 1."
+            else f"<b>What this means for me:</b> Price <b>{format_inr(base_res.acquisition.agreement_value_inr, precision=1)}</b> vs govt rate <b>{format_inr(base_res.acquisition.rr_market_value, precision=1)}</b> ({float(g3_metrics.get('market_to_rr_ratio', 1.0)):.2f}×); "
+            f"rent leaves <b>+{format_inr(y1_monthly_cf)}/mo</b> spare cash in Yr 1."
         ),
         4: (
-            f"<b>What this means for me:</b> Over {holding_period} yrs, you finish <b>{fd_cmp_plain}</b> ({irr_display} vs {base_res.fd_benchmark.annual_return_pct:.2f}% FD)."
+            f"<b>What this means for me:</b> After {holding_period} yrs, you get <b>{format_inr(base_res.exit.net_exit_proceeds, precision=1)}</b> vs Bank FD's <b>{format_inr(base_res.fd_benchmark.terminal_wealth_post_tax, precision=1)}</b> ({fd_cmp_plain} at {irr_display} vs {base_res.fd_benchmark.annual_return_pct:.2f}% FD)."
         ),
     }
 
@@ -1427,13 +1443,16 @@ with tab1:
                 )
         if g2.status != "PASS":
             yr3_rec = float(g2.metrics.get("yr3_capital_recovery_pct", 100.0))
+            yr3_rec_amt = float(g2.metrics.get("yr3_net_recovered_inr", 0.0))
+            yr3_inv_amt = float(g2.metrics.get("yr3_cash_invested_inr", 0.0))
             if yr3_rec < 75.0:
                 fix_tips.append(
-                    f"**Avoid Early Exit Loss (Gate 2):** Selling in Year 3 recovers only **{yr3_rec:.0f}%** of invested equity — commit to holding **5+ years** so appreciation covers stamp duty."
+                    f"**Avoid Early Exit Loss (Gate 2):** Selling in Year 3 returns only **{format_inr(yr3_rec_amt, precision=1)}** out of **{format_inr(yr3_inv_amt, precision=1)}** put in (**{yr3_rec:.0f}%**) — commit to holding **5+ years** so appreciation covers stamp duty."
                 )
             if float(g2.metrics.get("stressed_foir_200bps", 0.0)) > 50.0:
+                s200_amt = float(g2.metrics.get("stressed_emi_200bps", 0.0))
                 fix_tips.append(
-                    f"**Rate-Hike Protection (Gate 2):** A +2% loan rate hike pushes EMI to **{g2.metrics.get('stressed_foir_200bps', 0.0):.1f}%** of salary — keep extra cash reserves or prepay early."
+                    f"**Rate-Hike Protection (Gate 2):** A +2% loan rate hike pushes EMI to **{format_inr(s200_amt, precision=0)}/mo ({g2.metrics.get('stressed_foir_200bps', 0.0):.1f}% of pay)** — keep extra cash reserves or prepay early."
                 )
         if g3.status != "PASS":
             mkt_rr_val = float(g3.metrics.get("market_to_rr_ratio", 1.0))
