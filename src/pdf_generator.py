@@ -410,7 +410,7 @@ def generate_underwriting_pdf(
             Paragraph(f"<b>Gate {g.gate_number}</b>", style_table_cell_bold),
             Paragraph(g.name, style_table_cell),
             Paragraph(f"<b><font color='{g_badge_color.hexval()}'>{g.status}</font></b>", style_table_cell_bold),
-            Paragraph("<br/>".join(f"• {r}" for r in g.reasons), style_table_cell),
+            Paragraph("<br/>".join(f"• {r.replace('₹', 'INR ')}" for r in g.reasons), style_table_cell),
         ])
 
     t_gates = Table(gate_table_data, colWidths=[45, 130, 45, 303])

@@ -220,8 +220,11 @@ def create_cash_flow_trajectory_chart(annual_cfs: list[CashFlowYear]) -> go.Figu
     return fig
 
 
-def create_amortization_chart(annual_sched: list[dict[str, float]]) -> go.Figure:
-    """Visualizes principal vs interest amortisation along with remaining loan balance."""
+def create_amortization_chart(
+    annual_sched: list[dict[str, float]],
+    show_balance_axis: bool = True,
+) -> go.Figure:
+    """Visualizes principal vs interest amortisation, with optional loan balance second y-axis."""
     years = [f"Yr {row['year']}" for row in annual_sched]
     interest = [row["interest_paid"] for row in annual_sched]
     principal = [row["principal_paid"] for row in annual_sched]
@@ -248,18 +251,19 @@ def create_amortization_chart(annual_sched: list[dict[str, float]]) -> go.Figure
         )
     )
 
-    fig.add_trace(
-        go.Scatter(
-            x=years,
-            y=balance,
-            name="Remaining Loan Balance",
-            mode="lines+markers",
-            line={"color": "#f43f5e", "width": 2.5, "dash": "dot"},
-            marker={"size": 6, "color": "#fda4af"},
-            yaxis="y2",
-            hovertemplate="Loan Balance: INR %{y:,.0f}<extra></extra>",
+    if show_balance_axis:
+        fig.add_trace(
+            go.Scatter(
+                x=years,
+                y=balance,
+                name="Remaining Loan Balance",
+                mode="lines+markers",
+                line={"color": "#f43f5e", "width": 2.5, "dash": "dot"},
+                marker={"size": 6, "color": "#fda4af"},
+                yaxis="y2",
+                hovertemplate="Loan Balance: INR %{y:,.0f}<extra></extra>",
+            )
         )
-    )
 
     # Mark year when principal repayment exceeds interest paid
     crossover_idx = next((idx for idx, row in enumerate(annual_sched) if row["principal_paid"] > row["interest_paid"] and row["principal_paid"] > 0), None)
@@ -275,13 +279,13 @@ def create_amortization_chart(annual_sched: list[dict[str, float]]) -> go.Figure
             font={"size": 10.5, "color": "#38bdf8", "family": "Inter, system-ui, sans-serif"},
         )
 
-    fig.update_layout(
-        title={"text": "<b>How Your Loan Shrinks (Interest vs. Loan Payoff)</b>", "font": {"size": 16, "color": "#f8fafc"}},
-        barmode="stack",
-        plot_bgcolor="rgba(0,0,0,0)",
-        paper_bgcolor="rgba(0,0,0,0)",
-        margin={"l": 30, "r": 40, "t": 60, "b": 30},
-        yaxis={
+    layout_kwargs: dict = {
+        "title": {"text": "<b>How Your Loan Shrinks (Interest vs. Loan Payoff)</b>", "font": {"size": 16, "color": "#f8fafc"}},
+        "barmode": "stack",
+        "plot_bgcolor": "rgba(0,0,0,0)",
+        "paper_bgcolor": "rgba(0,0,0,0)",
+        "margin": {"l": 30, "r": 40 if show_balance_axis else 20, "t": 60, "b": 30},
+        "yaxis": {
             "title": "Annual Outflow (INR)",
             "tickformat": ",.0f",
             "gridcolor": "#1e293b",
@@ -289,17 +293,8 @@ def create_amortization_chart(annual_sched: list[dict[str, float]]) -> go.Figure
             "color": "#94a3b8",
             "tickfont": {"color": "#94a3b8", "size": 11},
         },
-        yaxis2={
-            "title": "Remaining Debt (INR)",
-            "overlaying": "y",
-            "side": "right",
-            "tickformat": ",.0f",
-            "showgrid": False,
-            "color": "#f87171",
-            "tickfont": {"color": "#f87171", "size": 11},
-        },
-        xaxis={"color": "#94a3b8", "tickfont": {"color": "#cbd5e1", "size": 11}},
-        legend={
+        "xaxis": {"color": "#94a3b8", "tickfont": {"color": "#cbd5e1", "size": 11}},
+        "legend": {
             "orientation": "h",
             "yanchor": "bottom",
             "y": 1.02,
@@ -308,9 +303,21 @@ def create_amortization_chart(annual_sched: list[dict[str, float]]) -> go.Figure
             "font": {"color": "#cbd5e1", "size": 11},
             "bgcolor": "rgba(17, 24, 39, 0.7)",
         },
-        hoverlabel={"bgcolor": "#1e293b", "font": {"color": "#ffffff", "family": "Inter, system-ui, sans-serif"}},
-        height=360,
-    )
+        "hoverlabel": {"bgcolor": "#1e293b", "font": {"color": "#ffffff", "family": "Inter, system-ui, sans-serif"}},
+        "height": 360,
+    }
+    if show_balance_axis:
+        layout_kwargs["yaxis2"] = {
+            "title": "Remaining Debt (INR)",
+            "overlaying": "y",
+            "side": "right",
+            "tickformat": ",.0f",
+            "showgrid": False,
+            "color": "#f87171",
+            "tickfont": {"color": "#f87171", "size": 11},
+        }
+
+    fig.update_layout(**layout_kwargs)
     _apply_inr_yaxis(fig, [p + i for p, i in zip(principal, interest)])
     return fig
 
@@ -572,6 +579,66 @@ def create_micromarket_scatter_chart(
         height=500,
     )
     return fig
+
+
+def sensitivity_table(
+    irr_grid: np.ndarray,
+    appr_axis: np.ndarray,
+    esc_axis: np.ndarray,
+    current_irr: Optional[float] = None,
+    current_appr_pct: Optional[float] = None,
+    current_esc_pct: Optional[float] = None,
+):
+    """
+    Returns a color-graded pandas Styler table of expected annual returns (%)
+    across property price growth (rows) and rent growth (columns), keeping exact
+    numbers readable and highlighting the user's current combination with a star.
+    """
+    appr_desc = np.asarray(appr_axis, dtype=float)[::-1]
+    esc_vals = np.asarray(esc_axis, dtype=float)
+    grid_desc = np.round(np.asarray(irr_grid, dtype=float)[::-1, :], 1)
+
+    row_labels = [f"{a:.1f}% Price" for a in appr_desc]
+    col_labels = [f"{e:.1f}% Rent" for e in esc_vals]
+
+    df = pd.DataFrame(grid_desc, index=row_labels, columns=col_labels)
+    df.index.name = "Price Growth / yr"
+
+    # Locate the "YOU ARE HERE" cell matching the user's current deal assumptions
+    target_row_label: Optional[str] = None
+    target_col_label: Optional[str] = None
+    if current_appr_pct is not None and current_esc_pct is not None:
+        r_idx = int(np.argmin(np.abs(appr_desc - float(current_appr_pct))))
+        c_idx = int(np.argmin(np.abs(esc_vals - float(current_esc_pct))))
+        target_row_label = row_labels[r_idx]
+        target_col_label = col_labels[c_idx]
+    elif current_irr is not None and not np.all(np.isnan(grid_desc)):
+        flat_idx = int(np.nanargmin(np.abs(grid_desc - float(current_irr))))
+        r_idx, c_idx = divmod(flat_idx, grid_desc.shape[1])
+        target_row_label = row_labels[r_idx]
+        target_col_label = col_labels[c_idx]
+
+    styler = df.style.background_gradient(cmap="RdYlGn", axis=None)
+    styler = styler.format(lambda v: "N/A" if pd.isna(v) else f"{v:.1f}%", na_rep="N/A")
+
+    if target_row_label is not None and target_col_label is not None:
+        def _highlight_you_are_here(data: pd.DataFrame) -> pd.DataFrame:
+            styles = pd.DataFrame("", index=data.index, columns=data.columns)
+            styles.loc[target_row_label, target_col_label] = (
+                "border: 3px solid #facc15; "
+                "font-weight: 900; "
+                "background-color: #fef08a; "
+                "color: #0f172a;"
+            )
+            return styles
+
+        styler = styler.apply(_highlight_you_are_here, axis=None)
+        styler = styler.format(
+            lambda v: "★ N/A" if pd.isna(v) else f"★ {v:.1f}%",
+            subset=pd.IndexSlice[[target_row_label], [target_col_label]],
+        )
+
+    return styler
 
 
 def create_sensitivity_heatmap(
@@ -847,4 +914,77 @@ def prepare_fig_for_pdf(fig: go.Figure) -> go.Figure:
             )
 
     return fig_pdf
+
+
+def create_buy_vs_rent_chart(bvr: dict) -> go.Figure:
+    """Renders a 2-line wealth trend comparing Buying Home vs. Keeping Renting & Investing."""
+    years = [f"Yr {y}" for y in bvr["years"]]
+    buy_vals = bvr["buy_trajectory"]
+    rent_vals = bvr["rent_invest_trajectory"]
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=years,
+            y=buy_vals,
+            name="Buy Home (Net Property Value)",
+            mode="lines+markers",
+            line={"color": "#34d399", "width": 3.5},
+            marker={"size": 7, "color": "#10b981"},
+            hovertemplate="Buy Home: INR %{y:,.0f}<extra></extra>",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=years,
+            y=rent_vals,
+            name="Keep Renting & Invest Savings",
+            mode="lines+markers",
+            line={"color": "#38bdf8", "width": 3.0, "dash": "dot"},
+            marker={"size": 7, "color": "#0284c7"},
+            hovertemplate="Rent & Invest: INR %{y:,.0f}<extra></extra>",
+        )
+    )
+
+    for val, lbl, col in [
+        (buy_vals[-1], f"Buy: {format_inr(buy_vals[-1])}", "#34d399"),
+        (rent_vals[-1], f"Rent: {format_inr(rent_vals[-1])}", "#38bdf8"),
+    ]:
+        fig.add_annotation(
+            x=years[-1],
+            y=val,
+            text=f" {lbl}",
+            showarrow=False,
+            xanchor="left",
+            font={"size": 10.5, "color": col, "family": "Inter, system-ui, sans-serif"},
+        )
+
+    fig.update_layout(
+        title={"text": "<b>Buy vs. Keep Renting & Invest Your Savings</b>", "font": {"size": 16, "color": "#f8fafc"}},
+        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)",
+        margin={"l": 30, "r": 120, "t": 50, "b": 30},
+        yaxis={
+            "title": "Net Wealth (INR)",
+            "tickformat": ",.0f",
+            "gridcolor": "#1e293b",
+            "zerolinecolor": "#334155",
+            "color": "#94a3b8",
+            "tickfont": {"color": "#94a3b8", "size": 11},
+        },
+        xaxis={"color": "#94a3b8", "tickfont": {"color": "#cbd5e1", "size": 11}},
+        legend={
+            "orientation": "h",
+            "yanchor": "bottom",
+            "y": 1.02,
+            "xanchor": "right",
+            "x": 1,
+            "font": {"color": "#cbd5e1", "size": 11},
+            "bgcolor": "rgba(17, 24, 39, 0.7)",
+        },
+        hoverlabel={"bgcolor": "#1e293b", "font": {"color": "#ffffff", "family": "Inter, system-ui, sans-serif"}},
+        height=390,
+    )
+    _apply_inr_yaxis(fig, buy_vals + rent_vals)
+    return fig
 

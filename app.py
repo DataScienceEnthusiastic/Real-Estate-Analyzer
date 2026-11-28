@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import importlib
 import os
 import sys
@@ -7,24 +8,26 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-# Automatically reload any project submodules if they were modified on disk
-for _mod_name in list(sys.modules.keys()):
-    if _mod_name.startswith("src."):
-        try:
-            importlib.reload(sys.modules[_mod_name])
-        except Exception:
-            pass
+# Automatically reload project submodules during local dev only
+if os.environ.get("STREAMLIT_DEV"):
+    for _mod_name in list(sys.modules.keys()):
+        if _mod_name.startswith("src."):
+            try:
+                importlib.reload(sys.modules[_mod_name])
+            except Exception:
+                pass
 
 from src.charts import (
     create_acquisition_waterfall_chart,
     create_amortization_chart,
+    create_buy_vs_rent_chart,
     create_cash_flow_trajectory_chart,
     create_expected_value_chart,
     create_micromarket_scatter_chart,
-    create_sensitivity_heatmap,
     create_tornado_chart,
     create_wealth_trajectory_chart,
     format_inr,
+    sensitivity_table,
 )
 from src.data_loader import (
     get_all_zones,
@@ -50,10 +53,12 @@ from src.explainer import (
     render_tab3_explainer,
     render_tab4_explainer,
 )
-from src.export_engine import generate_full_dashboard_csv
+from src.export_engine import generate_full_dashboard_csv, generate_full_dashboard_excel
 from src.finance_engine import (
+    buy_vs_rent,
     compute_rbi_max_ltv,
     run_full_underwriting_matrix,
+    run_scenario_underwriting,
 )
 from src.pdf_generator import generate_underwriting_pdf
 from src.recommender import rank_top_localities
@@ -404,6 +409,51 @@ zones = get_cached_zones()
 zone_df = get_cached_zone_df()
 loc_df = get_cached_loc_df()
 
+# Restore shareable sidebar state from URL query_params on first session load
+if not st.session_state.get("_qp_loaded"):
+    st.session_state["_qp_loaded"] = True
+    _qp = st.query_params
+    if _qp.get("mode") in ("Simple Buyer Mode", "Pro Analyst Mode"):
+        st.session_state["view_mode"] = _qp["mode"]
+    if _qp.get("zone") in (["All Zones"] + zones):
+        st.session_state["qp_zone"] = _qp["zone"]
+    if _qp.get("bhk") in ("1_BHK", "2_BHK", "3_BHK", "4_PLUS_BHK"):
+        st.session_state["qp_bhk"] = _qp["bhk"]
+    if _qp.get("goal") in ("investment_rental", "self_use"):
+        st.session_state["qp_goal"] = _qp["goal"]
+    if _qp.get("loc"):
+        _all_loc_strs = [f"{r['pincode']} - {r['locality_name']}" for r in get_localities("All Zones")]
+        if _qp["loc"] in _all_loc_strs:
+            st.session_state["selected_loc_key"] = _qp["loc"]
+    for _qp_k, _ss_k, _lo, _hi in [
+        ("inc", "qp_inc", 30_000.0, 10_000_000.0),
+        ("exp", "qp_exp", 10_000.0, 5_000_000.0),
+        ("sav", "qp_sav", 100_000.0, 200_000_000.0),
+    ]:
+        if _qp_k in _qp:
+            try:
+                _v = float(_qp[_qp_k])
+                if _lo <= _v <= _hi:
+                    st.session_state[_ss_k] = _v
+            except (TypeError, ValueError):
+                pass
+    if "hold" in _qp:
+        try:
+            _h = int(_qp["hold"])
+            if 2 <= _h <= 25:
+                st.session_state["qp_hold"] = _h
+        except (TypeError, ValueError):
+            pass
+
+st.session_state.setdefault("view_mode", "Simple Buyer Mode")
+st.session_state.setdefault("qp_zone", "All Zones")
+st.session_state.setdefault("qp_bhk", "2_BHK")
+st.session_state.setdefault("qp_goal", "investment_rental")
+st.session_state.setdefault("qp_inc", 250_000.0)
+st.session_state.setdefault("qp_exp", 75_000.0)
+st.session_state.setdefault("qp_sav", 6_000_000.0)
+st.session_state.setdefault("qp_hold", 10)
+
 # ---------------------------------------------------------
 # SIDEBAR: 4-TIER HIERARCHICAL INPUTS
 # ---------------------------------------------------------
@@ -413,16 +463,22 @@ with st.sidebar:
     view_mode = st.radio(
         "View Mode",
         ["Simple Buyer Mode", "Pro Analyst Mode"],
-        index=0,
         horizontal=True,
+        key="view_mode",
         help="Simple Mode highlights plain-English answers and compact tables. Pro Mode unlocks full 12-column accounting schedules and detailed formulas.",
     )
-    is_pro_mode = view_mode == "Pro Analyst Mode"
+    simple_mode = view_mode == "Simple Buyer Mode"
+    is_pro_mode = not simple_mode
+    if st.session_state.get("_last_view_mode") != view_mode:
+        st.session_state["_last_view_mode"] = view_mode
+        st.session_state["show_full_accounting"] = is_pro_mode
+    elif "show_full_accounting" not in st.session_state:
+        st.session_state["show_full_accounting"] = is_pro_mode
 
     # Tier 1: Property Selection & Market Lookup
     st.markdown("#### 1. Location & Flat Size")
     zone_options = ["All Zones"] + zones
-    selected_zone_filter = st.selectbox("Zone Filter", zone_options, index=0)
+    selected_zone_filter = st.selectbox("Zone Filter", zone_options, key="qp_zone")
 
     available_localities = get_localities(selected_zone_filter)
     loc_display_map = {f"{r['pincode']} - {r['locality_name']}": r for r in available_localities}
@@ -444,7 +500,7 @@ with st.sidebar:
     sel_loc_name = selected_loc_record["locality_name"]
 
     bhk_options = ["1_BHK", "2_BHK", "3_BHK", "4_PLUS_BHK"]
-    selected_bhk = st.selectbox("Flat Size (BHK)", bhk_options, index=1)
+    selected_bhk = st.selectbox("Flat Size (BHK)", bhk_options, key="qp_bhk")
 
     # Look up benchmark defaults
     defaults = get_property_market_defaults(sel_pincode, sel_loc_name, selected_bhk)
@@ -538,7 +594,7 @@ with st.sidebar:
         "Purchase Goal",
         ["investment_rental", "self_use"],
         format_func=lambda x: "Investment / Rental Property" if x == "investment_rental" else "Primary Residence (Self-Use)",
-        index=0,
+        key="qp_goal",
     )
 
     prop_status = st.selectbox(
@@ -579,17 +635,17 @@ with st.sidebar:
         "Monthly Take-Home Income (INR)",
         min_value=30_000.0,
         max_value=10_000_000.0,
-        value=250_000.0,
         step=10_000.0,
         format="%.0f",
+        key="qp_inc",
     )
     living_expenses = st.number_input(
         "Monthly Living Expenses (INR)",
         min_value=10_000.0,
         max_value=5_000_000.0,
-        value=75_000.0,
         step=5_000.0,
         format="%.0f",
+        key="qp_exp",
     )
     existing_emis = st.number_input(
         "Existing Monthly EMIs (INR)",
@@ -603,9 +659,9 @@ with st.sidebar:
         "Total Liquid Savings (INR)",
         min_value=100_000.0,
         max_value=200_000_000.0,
-        value=6_000_000.0,
         step=100_000.0,
         format="%.0f",
+        key="qp_sav",
         help="Cash, FDs, mutual funds available for down payment and emergency reserves.",
     )
     upcoming_cash_need = st.number_input(
@@ -672,7 +728,7 @@ with st.sidebar:
         ) / 100.0
 
         loan_tenure = st.slider("Loan Tenure (Years)", min_value=5, max_value=30, value=20, step=1)
-        holding_period = st.slider("Holding Period (Years)", min_value=2, max_value=25, value=10, step=1)
+        holding_period = st.slider("Holding Period (Years)", min_value=2, max_value=25, step=1, key="qp_hold")
 
         rent_escalation = st.number_input(
             "Yearly Rent Increase (%)",
@@ -756,6 +812,8 @@ with st.sidebar:
             format="%.2f",
         ) / 100.0
 
+    st.caption("🔗 URL auto-updates with your inputs — copy the browser link to share.")
+
 
 # ---------------------------------------------------------
 # ASSEMBLE MODEL INSTANCES & EXECUTE UNDERWRITING ENGINE
@@ -816,10 +874,26 @@ investor_obj = InvestorProfile(
     surcharge_rate_pct=surcharge_rate,
 )
 
+# Sync shareable URL query_params cleanly when inputs change
+_share_qp = {
+    "loc": selected_loc_key,
+    "bhk": selected_bhk,
+    "zone": selected_zone_filter,
+    "goal": use_case,
+    "inc": str(int(round(net_income))),
+    "exp": str(int(round(living_expenses))),
+    "sav": str(int(round(liquid_savings))),
+    "hold": str(int(holding_period)),
+    "mode": view_mode,
+}
+if any(st.query_params.get(k) != v for k, v in _share_qp.items()):
+    st.query_params.update(_share_qp)
+
 # Run full matrix across 3 scenarios and stress modules
 matrix = run_full_underwriting_matrix(property_obj, financing_obj, investor_obj, macro)
 verdict = evaluate_master_verdict(investor_obj, property_obj, financing_obj, matrix)
 base_res = matrix.base
+bvr_res = buy_vs_rent(property_obj, financing_obj, investor_obj, macro, base_res=base_res)
 
 # Look up selected locality, unit, and zone reference rows for glass-box explainers
 loc_records = loc_df[(loc_df["pincode"] == sel_pincode) & (loc_df["locality_name"] == sel_loc_name)]
@@ -885,13 +959,48 @@ with col_top_action:
         macro=macro,
         all_zone_recommendations=all_ranked,
     )
-    st.download_button(
-        label="📄 Download Full Report (PDF)",
-        data=pdf_report_bytes,
-        file_name=f"pune_underwriting_memorandum_{sel_loc_name}_{selected_bhk}.pdf",
-        mime="application/pdf",
-        width="stretch",
-        help="Download the complete multi-page PDF report with total cost, loan schedule, stress tests, safety checks, and Top 3 areas.",
+    excel_report_bytes = generate_full_dashboard_excel(
+        property_obj=property_obj,
+        financing_obj=financing_obj,
+        investor_obj=investor_obj,
+        matrix=matrix,
+        verdict=verdict,
+        buy_vs_rent_res=bvr_res,
+    )
+    dl_col1, dl_col2 = st.columns(2)
+    with dl_col1:
+        st.download_button(
+            label="📄 Full Report (PDF)",
+            data=pdf_report_bytes,
+            file_name=f"pune_underwriting_memorandum_{sel_loc_name}_{selected_bhk}.pdf",
+            mime="application/pdf",
+            width="stretch",
+            help="Download the complete multi-page PDF report with total cost, loan schedule, stress tests, safety checks, and Top 3 areas.",
+        )
+    with dl_col2:
+        st.download_button(
+            label="📊 Full Model (Excel)",
+            data=excel_report_bytes,
+            file_name=f"pune_real_estate_model_{sel_loc_name}_{selected_bhk}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            width="stretch",
+            help="Download a multi-sheet Excel workbook with summary, annual cash flows, market scenarios, and Buy vs. Rent data.",
+        )
+
+# ---------------------------------------------------------
+# FIRST-RUN 60-SECOND GUIDE
+# ---------------------------------------------------------
+with st.expander("🧭 New here? How to read this report in 60 seconds", expanded=False):
+    st.markdown(
+        """
+- **What the Verdict Box means:** The colored **Buy / No-Buy Verdict** card summarizes whether this home makes financial sense for your exact income, savings, and loan size.
+- **How to read the 🔴 🟡 🟢 status:**
+  - **🟢 GO (`PASS`):** Safe to proceed — affordable EMIs, healthy cash cushion, fair price, and solid returns vs. a Bank FD.
+  - **🟡 CAUTION (`WARN`):** Survivable, but watch out — asking price may be steep, rent may be low, or returns only slightly beat a Bank FD.
+  - **🔴 NO-GO (`FAIL`):** High risk — down payment exceeds savings, EMIs strain your monthly budget, or a safe Bank FD beats it cleanly.
+- **How the 4 Safety Gates work:** Every deal must pass 4 checks: **(1) Can You Afford It?**, **(2) Survives Bad Market?** (rate hikes or empty months), **(3) Fair Price & Rent?**, and **(4) Beats FD & Nifty?**.
+- **Where the "What if" tab is:** Click **"🔬 What-Ifs, Break-Even & Profit Range"** below to test price negotiation, different growth rates, and what drives your profit most.
+        """
     )
 
 # ---------------------------------------------------------
@@ -901,7 +1010,7 @@ if selected_zone_filter == "All Zones" and all_ranked:
     with st.expander("🧭 Best Area Finder: Top 3 Pune Areas That Fit Your Budget & Profit", expanded=True):
         st.caption(
             f"Automatically underwrote all 43 Pune pincodes for your {selected_bhk.replace('_', ' ')} ({use_case.replace('_', ' ')}) "
-            f"profile — matching your ₹{liquid_savings/100_000:.1f}L liquid savings, ₹{net_income/1000:.0f}k/mo income, {tax_regime.upper()} tax regime, and {holding_period}y horizon."
+            f"profile — matching your {format_inr(liquid_savings, precision=1)} liquid savings, {format_inr(net_income, precision=1)}/mo income, {tax_regime.upper()} tax regime, and {holding_period}y horizon."
         )
         top_3_recs = all_ranked[:3]
         if top_3_recs:
@@ -1116,40 +1225,46 @@ with tab1:
         st.markdown("#### ⚖️ Opportunity cost vs liquid benchmarks")
         st.markdown(explain_benchmarks(base_res))
 
-    # KPI Metric Cards
+    # KPI Metric Cards (Phase 3: inline plain-English hints in Simple Buyer Mode; hidden in Pro Analyst Mode)
     kpi_c1, kpi_c2, kpi_c3, kpi_c4, kpi_c5, kpi_c6 = st.columns(6)
 
     with kpi_c1:
+        c1_hint = "<div class='metric-sub' style='color:#60a5fa; font-size:0.74rem; margin-top:2px;'>asking price + stamp duty & fees</div>" if simple_mode else ""
         st.markdown(
             f"""
             <div class="metric-card">
                 <div class="metric-label">Total Property Cost</div>
                 <div class="metric-value">{format_inr(base_res.acquisition.all_in_acquisition_cost)}</div>
                 <div class="metric-sub">Builder Price: {format_inr(base_res.acquisition.agreement_value_inr)}</div>
+                {c1_hint}
             </div>
             """,
             unsafe_allow_html=True,
         )
 
     with kpi_c2:
+        c2_hint = "<div class='metric-sub' style='color:#60a5fa; font-size:0.74rem; margin-top:2px;'>cash needed upfront from savings</div>" if simple_mode else ""
         st.markdown(
             f"""
             <div class="metric-card">
                 <div class="metric-label">Upfront Cash Needed</div>
                 <div class="metric-value">{format_inr(base_res.loan.required_upfront_cash)}</div>
                 <div class="metric-sub">Bank Loan: {format_inr(base_res.loan.loan_amount)} ({base_res.loan.effective_ltv*100:.0f}% LTV)</div>
+                {c2_hint}
             </div>
             """,
             unsafe_allow_html=True,
         )
 
     with kpi_c3:
+        c3_hint = f"<div class='metric-sub' style='color:#60a5fa; font-size:0.74rem; margin-top:2px;'>share of salary used for EMIs ({foir_pct:.0f}%)</div>" if simple_mode else ""
         st.markdown(
             f"""
             <div class="metric-card">
                 <div class="metric-label">Monthly EMI Burden</div>
                 <div class="metric-value">{format_inr(base_res.loan.monthly_emi)}</div>
                 <div class="metric-sub">{foir_pct:.1f}% of Salary (Safe ≤40%)</div>
+                {c3_hint}
             </div>
             """,
             unsafe_allow_html=True,
@@ -1159,12 +1274,14 @@ with tab1:
         post_cash = max(0.0, investor_obj.total_liquid_savings_inr - base_res.loan.required_upfront_cash)
         m_obligations = investor_obj.monthly_living_expenses_inr + investor_obj.existing_monthly_emis_inr + base_res.loan.monthly_emi
         buf_months = (post_cash / m_obligations) if m_obligations > 0 else 0.0
+        c4_hint = "<div class='metric-sub' style='color:#60a5fa; font-size:0.74rem; margin-top:2px;'>months your cash lasts without pay</div>" if simple_mode else ""
         st.markdown(
             f"""
             <div class="metric-card">
                 <div class="metric-label">Emergency Cash Left</div>
                 <div class="metric-value">{buf_months:.1f} Mo</div>
                 <div class="metric-sub">Buffer Left: {format_inr(post_cash)}</div>
+                {c4_hint}
             </div>
             """,
             unsafe_allow_html=True,
@@ -1172,24 +1289,29 @@ with tab1:
 
     with kpi_c5:
         rent_cov_pct_txt = f"Covers {base_res.year_1_dscr*100:.0f}% EMI" if base_res.year_1_dscr is not None else "All-Cash"
+        dscr_hint_str = f"rent covers {base_res.year_1_dscr*100:.0f}% of your EMI" if base_res.year_1_dscr is not None else "no loan EMI needed"
+        c5_hint = f"<div class='metric-sub' style='color:#60a5fa; font-size:0.74rem; margin-top:2px;'>rent you keep after costs as % of price · {dscr_hint_str}</div>" if simple_mode else ""
         st.markdown(
             f"""
             <div class="metric-card">
                 <div class="metric-label">Pure Rent Return (Yr 1)</div>
                 <div class="metric-value">{base_res.year_1_net_yield_pct:.2f}%</div>
                 <div class="metric-sub">Gross: {base_res.year_1_gross_yield_pct:.2f}% · {rent_cov_pct_txt}</div>
+                {c5_hint}
             </div>
             """,
             unsafe_allow_html=True,
         )
 
     with kpi_c6:
+        c6_hint = f"<div class='metric-sub' style='color:#60a5fa; font-size:0.74rem; margin-top:2px;'>profit on the money you put in · extra value vs FD, today: {format_inr(base_res.npv_inr)}</div>" if simple_mode else ""
         st.markdown(
             f"""
             <div class="metric-card">
                 <div class="metric-label">Your Annual Return (IRR)</div>
                 <div class="metric-value" style="color: {'#34d399' if (base_res.equity_irr_pct or 0) > 8 else '#ffffff'};">{irr_display}</div>
                 <div class="metric-sub">After CPI: {real_irr_display} · NPV: {format_inr(base_res.npv_inr)}</div>
+                {c6_hint}
             </div>
             """,
             unsafe_allow_html=True,
@@ -1207,14 +1329,83 @@ with tab1:
         4: "Beats FD & Nifty?",
     }
 
+    # "What this means for me" one-liners computed directly from current deal state
+    g2_metrics = verdict.gates[1].metrics
+    g3_metrics = verdict.gates[2].metrics
+    fd_cmp_plain = (
+        f"+{format_inr(fd_adv_hero)} ahead of a safe Bank FD"
+        if fd_adv_hero >= 0
+        else f"{format_inr(abs(fd_adv_hero))} behind a safe Bank FD"
+    )
+    gate_meanings = {
+        1: (
+            f"<b>What this means for me:</b> Short <b>{format_inr(abs(post_cash_hero))}</b> upfront — cannot cover down payment + fees."
+            if post_cash_hero < 0
+            else f"<b>What this means for me:</b> EMIs take <b>{foir_pct:.1f}%</b> of your salary and leave <b>{buf_months_hero:.1f} months</b> of safety cash."
+        ),
+        2: (
+            f"<b>What this means for me:</b> If loan rates rise +2%, EMIs hit <b>{float(g2_metrics.get('stressed_foir_200bps', foir_pct)):.1f}%</b> of pay; "
+            f"6-mo vacancy leaves <b>{float(g2_metrics.get('remaining_buffer_months_after_vacancy', buf_months_hero)):.1f} mo</b> cash."
+        ),
+        3: (
+            f"<b>What this means for me:</b> Price is <b>{float(g3_metrics.get('market_to_rr_ratio', 1.0)):.2f}×</b> govt rate; you pay <b>{format_inr(abs(y1_monthly_cf))}/mo</b> out-of-pocket in Year 1."
+            if y1_monthly_cf < 0
+            else f"<b>What this means for me:</b> Price is <b>{float(g3_metrics.get('market_to_rr_ratio', 1.0)):.2f}×</b> govt rate; rent leaves <b>+{format_inr(y1_monthly_cf)}/mo</b> spare in Year 1."
+        ),
+        4: (
+            f"<b>What this means for me:</b> Over {holding_period} yrs, you finish <b>{fd_cmp_plain}</b> ({irr_display} vs {base_res.fd_benchmark.annual_return_pct:.2f}% FD)."
+        ),
+    }
+
     for i, gate in enumerate(verdict.gates):
         badge_style = "badge-green" if gate.status == "PASS" else ("badge-amber" if gate.status == "WARN" else "badge-red")
         plain_title = gate_plain_titles.get(gate.gate_number, gate.name)
+        meaning_html = gate_meanings.get(gate.gate_number, "")
         with gate_cols[i]:
             with st.expander(f"Gate {gate.gate_number}: {plain_title} ({gate.status})", expanded=True):
                 st.markdown(f"<span class='badge {badge_style}'>{gate.status}</span> <span style='font-size:0.78rem; color:#94a3b8;'>{gate.name}</span>", unsafe_allow_html=True)
+                if meaning_html:
+                    st.markdown(
+                        f"<div style='background:rgba(56,189,248,0.08); border-left:3px solid #38bdf8; padding:7px 10px; border-radius:6px; font-size:0.82rem; color:#e2e8f0; margin:8px 0;'>{meaning_html}</div>",
+                        unsafe_allow_html=True,
+                    )
                 for reason in gate.reasons:
                     st.markdown(f"- {reason}")
+
+    # Phase 6.2: Live Asking-Price Negotiation Simulator (0-15%)
+    with st.expander("🤝 Negotiation Simulator — What If You Bargain the Price Down?", expanded=False):
+        negotiate_pct = st.slider(
+            "If you negotiate X% off the asking price",
+            min_value=0.0,
+            max_value=15.0,
+            value=0.0,
+            step=0.5,
+            format="%.1f%%",
+            key="negotiation_discount_pct",
+            help="Re-runs all 4 safety gates and return math live at the negotiated price.",
+        )
+        if negotiate_pct > 0.0:
+            neg_prop = replace(property_obj, agreement_value_inr=property_obj.agreement_value_inr * (1.0 - negotiate_pct / 100.0))
+            neg_matrix = run_full_underwriting_matrix(neg_prop, financing_obj, investor_obj, macro)
+            neg_verdict = evaluate_master_verdict(investor_obj, neg_prop, financing_obj, neg_matrix)
+        else:
+            neg_matrix, neg_verdict = matrix, verdict
+
+        neg_base = neg_matrix.base
+        neg_irr = neg_base.equity_irr_pct
+        neg_irr_txt = f"{neg_irr:.2f}%" if neg_irr is not None else "N/A"
+        neg_fd_adv = neg_base.fd_benchmark.net_wealth_advantage_inr
+        neg_fd_spread = neg_base.fd_benchmark.irr_spread_pct
+        beats_fd_txt = (
+            f"Yes (+{format_inr(neg_fd_adv, precision=1)} / {neg_fd_spread:+.2f}%)"
+            if neg_fd_adv >= 0
+            else f"No ({format_inr(neg_fd_adv, precision=1)} / {neg_fd_spread:+.2f}%)"
+        )
+        neg_cols = st.columns(4)
+        neg_cols[0].metric("Negotiated Price", format_inr(neg_base.acquisition.agreement_value_inr, precision=1), f"-{negotiate_pct:.1f}%")
+        neg_cols[1].metric("Updated Verdict", f"{'🟢' if neg_verdict.status == 'GO' else ('🟡' if neg_verdict.status == 'CAUTION' else '🔴')} {neg_verdict.status}")
+        neg_cols[2].metric("Updated Annual Return", neg_irr_txt)
+        neg_cols[3].metric("Beats Safe Bank FD?", beats_fd_txt)
 
     # Phase 3: Actionable Fix Suggestions when Verdict is CAUTION or NO-GO
     if verdict.status != "GO":
@@ -1311,16 +1502,17 @@ with tab1:
             unsafe_allow_html=True,
         )
 
-    # Glass-box calculation proof & decision audit
-    render_tab1_explainer(
-        result=base_res,
-        decision=verdict,
-        prop_input=property_obj,
-        investor_profile=investor_obj,
-        loc_row=loc_row,
-        unit_row=unit_row,
-        macro=macro,
-    )
+    # Glass-box calculation proof & decision audit (Pro Analyst Mode only)
+    if is_pro_mode:
+        render_tab1_explainer(
+            result=base_res,
+            decision=verdict,
+            prop_input=property_obj,
+            investor_profile=investor_obj,
+            loc_row=loc_row,
+            unit_row=unit_row,
+            macro=macro,
+        )
 
 
 # ---------------------------------------------------------
@@ -1330,11 +1522,14 @@ with tab2:
     st.markdown("### 📅 Year-by-Year Cash Flow & Loan Schedule")
     st.caption("Plain-English yearly summary of rent, EMI, taxes, your monthly pocket impact, and realizable profit if sold.")
 
-    show_full_accounting = st.checkbox(
-        "Show Full 12-Column Institutional Accounting Schedule",
-        value=is_pro_mode,
-        help="Switch between a simple 6-column buyer summary and the full institutional operating/amortization ledger.",
-    )
+    if is_pro_mode:
+        show_full_accounting = st.checkbox(
+            "Show Full 12-Column Institutional Accounting Schedule",
+            key="show_full_accounting",
+            help="Switch between a simple 6-column buyer summary and the full institutional operating/amortization ledger.",
+        )
+    else:
+        show_full_accounting = False
 
     # Full 12-column DataFrame (used for CSV download and Pro View)
     cf_records = []
@@ -1375,14 +1570,26 @@ with tab2:
     else:
         st.dataframe(pd.DataFrame(compact_records), width="stretch", hide_index=True)
 
-    # Download CSV button
+    # Download CSV & Excel buttons side-by-side
     csv_bytes = cf_df.to_csv(index=False).encode("utf-8")
-    st.download_button(
-        label="📥 Download Cash Flow Schedule (CSV)",
-        data=csv_bytes,
-        file_name=f"pune_real_estate_cashflow_{sel_loc_name}_{selected_bhk}.csv",
-        mime="text/csv",
-    )
+    dl_tab2_c1, dl_tab2_c2 = st.columns(2)
+    with dl_tab2_c1:
+        st.download_button(
+            label="📥 Download Cash Flow Schedule (CSV)",
+            data=csv_bytes,
+            file_name=f"pune_real_estate_cashflow_{sel_loc_name}_{selected_bhk}.csv",
+            mime="text/csv",
+            width="stretch",
+        )
+    with dl_tab2_c2:
+        st.download_button(
+            label="📊 Download Full Model (Excel)",
+            data=excel_report_bytes,
+            file_name=f"pune_real_estate_model_{sel_loc_name}_{selected_bhk}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="tab2_excel_dl",
+            width="stretch",
+        )
 
     st.markdown("<div style='height: 16px;'></div>", unsafe_allow_html=True)
 
@@ -1401,22 +1608,41 @@ with tab2:
         st.caption(f"💡 **Takeaway:** Year-1 pocket impact is **{format_inr(y1_monthly_cf)}/mo**. {be_msg}")
 
     with amort_chart_col:
-        amort_fig = create_amortization_chart(base_res.loan.annual_schedule)
+        if is_pro_mode:
+            show_balance_second_axis = st.checkbox(
+                "Show loan balance on a second axis",
+                value=False,
+                key="show_amort_balance_axis",
+                help="Overlay remaining loan balance on a right-side y-axis.",
+            )
+        else:
+            show_balance_second_axis = False
+        amort_fig = create_amortization_chart(base_res.loan.annual_schedule, show_balance_axis=show_balance_second_axis)
         st.plotly_chart(amort_fig, width="stretch")
         tot_int = sum(cf.interest_paid for cf in base_res.annual_cash_flows)
         tot_prin = sum(cf.principal_paid for cf in base_res.annual_cash_flows)
+        hinge_yr = next(
+            (row["year"] for row in base_res.loan.annual_schedule if row["principal_paid"] > row["interest_paid"] and row["principal_paid"] > 0),
+            None,
+        )
+        hinge_msg = (
+            f"After **Year {hinge_yr}**, you've paid more principal than interest in each year."
+            if hinge_yr is not None
+            else f"Across this {holding_period}-yr period, bank interest stays larger than principal payoff each year."
+        )
         st.caption(
-            f"💡 **Takeaway:** Over {holding_period} yrs, you pay **{format_inr(tot_int)}** in bank interest and "
-            f"repay **{format_inr(tot_prin)}** of loan principal (remaining loan at exit: **{format_inr(base_res.loan.remaining_loan_balance_H)}**)."
+            f"💡 **What this tells you:** {hinge_msg} Over {holding_period} yrs, you pay **{format_inr(tot_int)}** in interest and "
+            f"repay **{format_inr(tot_prin)}** of your loan (remaining loan at exit: **{format_inr(base_res.loan.remaining_loan_balance_H)}**)."
         )
 
-    # Glass-box calculation proof & decision audit
-    render_tab2_explainer(
-        result=base_res,
-        prop_input=property_obj,
-        investor_profile=investor_obj,
-        macro=macro,
-    )
+    # Glass-box calculation proof & decision audit (Pro Analyst Mode only)
+    if is_pro_mode:
+        render_tab2_explainer(
+            result=base_res,
+            prop_input=property_obj,
+            investor_profile=investor_obj,
+            macro=macro,
+        )
 
 
 # ---------------------------------------------------------
@@ -1439,19 +1665,21 @@ with tab3:
         irr_val = f"{sc_res.equity_irr_pct:.2f}%" if sc_res.equity_irr_pct is not None else "N/A"
         cum_drain = sum(min(0.0, cf.net_cash_flow) for cf in sc_res.annual_cash_flows)
         with col:
+            irr_hint_sc = " <span style='font-size:0.74rem; color:#60a5fa;'>(profit on cash put in)</span>" if simple_mode else ""
+            npv_hint_sc = " <span style='font-size:0.74rem; color:#60a5fa;'>(extra value vs FD, today)</span>" if simple_mode else ""
             st.markdown(
                 f"""
                 <div class="scenario-card" style="border-top: 4px solid {border_col};">
                     <div>
                         <h3 style="margin:0 0 6px 0; font-size:1.18rem; color:#ffffff; font-weight:700;">{title}</h3>
                         <p style="margin:0 0 12px 0; font-size:0.82rem; color:#94a3b8; line-height:1.4;">{desc}</p>
-                        <div style="margin-bottom:12px;"><span style="color:#94a3b8; font-size:0.88rem;">Annual Return:</span> <span style="font-size:1.35rem; font-weight:800; color:{border_col}; margin-left:6px;">{irr_val}</span></div>
+                        <div style="margin-bottom:12px;"><span style="color:#94a3b8; font-size:0.88rem;">Annual Return:</span> <span style="font-size:1.35rem; font-weight:800; color:{border_col}; margin-left:6px;">{irr_val}</span>{irr_hint_sc}</div>
                     </div>
                     <div>
                         <div style="margin-bottom:6px; font-size:0.88rem; color:#cbd5e1;"><span style="color:#94a3b8;">Final Cash In Hand:</span> <b style="color:#ffffff;">{format_inr(sc_res.exit.net_exit_proceeds)}</b></div>
                         <div style="margin-bottom:6px; font-size:0.88rem; color:#cbd5e1;"><span style="color:#94a3b8;">Total Out-of-Pocket Top-Up:</span> <b style="color:#ffffff;">{format_inr(abs(cum_drain))}</b></div>
                         <div style="margin-bottom:6px; font-size:0.88rem; color:#cbd5e1;"><span style="color:#94a3b8;">Year-1 Net Cash Flow:</span> <b style="color:#ffffff;">{format_inr(sc_res.annual_cash_flows[0].net_cash_flow)}</b></div>
-                        <div style="margin-bottom:6px; font-size:0.88rem; color:#cbd5e1;"><span style="color:#94a3b8;">Extra Value Today vs. FD:</span> <b style="color:#ffffff;">{format_inr(sc_res.npv_inr)}</b></div>
+                        <div style="margin-bottom:6px; font-size:0.88rem; color:#cbd5e1;"><span style="color:#94a3b8;">Extra Value Today vs. FD:</span> <b style="color:#ffffff;">{format_inr(sc_res.npv_inr)}</b>{npv_hint_sc}</div>
                     </div>
                 </div>
                 """,
@@ -1501,6 +1729,21 @@ with tab3:
         </div>
         """,
         unsafe_allow_html=True,
+    )
+
+    # Buy vs. Keep-Renting 2-Line Wealth Trend (Phase 6.1)
+    st.markdown("### 🏠 Buy Home vs. Keep Renting & Invest Savings")
+    bvr_fig = create_buy_vs_rent_chart(bvr_res)
+    st.plotly_chart(bvr_fig, width="stretch")
+    bvr_diff = bvr_res["buy_minus_rent_inr"]
+    bvr_winner_msg = (
+        f"Buying finishes ahead by **+{format_inr(bvr_diff, precision=1)}**"
+        if bvr_diff >= 0
+        else f"Keeping renting & investing the difference finishes ahead by **+{format_inr(abs(bvr_diff), precision=1)}**"
+    )
+    st.caption(
+        f"💡 **Verdict:** Over {holding_period} yrs (assuming saved cash earns {bvr_res['invest_return_pretax_pct']:.1f}%/yr before tax), "
+        f"{bvr_winner_msg} (**Buy:** {format_inr(bvr_res['buy_ending_net_worth'], precision=1)} vs **Rent & Invest:** {format_inr(bvr_res['rent_ending_net_worth'], precision=1)})."
     )
 
     # Dedicated Stress Test Cards
@@ -1578,20 +1821,21 @@ with tab3:
             unsafe_allow_html=True,
         )
 
-    # Glass-box calculation proof & decision audit
-    render_tab3_explainer(
-        result=base_res,
-        scenarios=matrix,
-        stress_results=[
-            matrix.stress_interest_rate_shock,
-            matrix.stress_vacancy_shock,
-            matrix.stress_forced_exit_year_3,
-        ],
-        prop_input=property_obj,
-        investor_profile=investor_obj,
-        zone_row=zone_row,
-        macro=macro,
-    )
+    # Glass-box calculation proof & decision audit (Pro Analyst Mode only)
+    if is_pro_mode:
+        render_tab3_explainer(
+            result=base_res,
+            scenarios=matrix,
+            stress_results=[
+                matrix.stress_interest_rate_shock,
+                matrix.stress_vacancy_shock,
+                matrix.stress_forced_exit_year_3,
+            ],
+            prop_input=property_obj,
+            investor_profile=investor_obj,
+            zone_row=zone_row,
+            macro=macro,
+        )
 
 
 # ---------------------------------------------------------
@@ -1632,12 +1876,13 @@ with tab4:
         macro_df = pd.DataFrame(list(macro.items()), columns=["Parameter Name", "Value"])
         st.dataframe(macro_df, width="stretch", hide_index=True)
 
-    # Glass-box calculation proof & decision audit
-    render_tab4_explainer(
-        loc_row=loc_row,
-        unit_row=unit_row,
-        zone_row=zone_row,
-    )
+    # Glass-box calculation proof & decision audit (Pro Analyst Mode only)
+    if is_pro_mode:
+        render_tab4_explainer(
+            loc_row=loc_row,
+            unit_row=unit_row,
+            zone_row=zone_row,
+        )
 
 
 # ---------------------------------------------------------
@@ -1704,32 +1949,57 @@ with tab5:
     st.plotly_chart(create_tornado_chart(tornado_items), width="stretch")
     if tornado_items:
         top_drv = tornado_items[0]
-        st.caption(
-            f"💡 **Takeaway:** Your **#1 profit driver is {top_drv['label']}**, which swings your annual return from "
-            f"**{top_drv['low']:.2f}%** (downside) to **{top_drv['high']:.2f}%** (upside)."
+        disc_prop = replace(property_obj, agreement_value_inr=property_obj.agreement_value_inr * 0.95)
+        disc_res = run_scenario_underwriting(
+            property_input=disc_prop,
+            financing_input=financing_obj,
+            investor=investor_obj,
+            macro=macro,
+            scenario_appreciation_rate=property_obj.appreciation_rate,
+            scenario_vacancy_months=property_obj.vacancy_months_avg,
+            scenario_loan_rate=financing_obj.home_loan_interest_rate_pct,
+            scenario_exit_discount_pct=0.0,
+            scenario_uc_delay_months=int(round(property_obj.avg_uc_delay_months)),
         )
+        if base_res.equity_irr_pct is not None and disc_res.equity_irr_pct is not None:
+            st.caption(
+                f"💡 **Verdict:** Your profit moves most with **{top_drv['label']}** ({top_drv['low']:.1f}% to {top_drv['high']:.1f}%) — "
+                f"negotiating **5% off the asking price** lifts the annual return from **{base_res.equity_irr_pct:.1f}%** to **{disc_res.equity_irr_pct:.1f}%**."
+            )
+        else:
+            st.caption(
+                f"💡 **Verdict:** Your profit moves most with **{top_drv['label']}**, which swings your annual return from "
+                f"**{top_drv['low']:.1f}%** to **{top_drv['high']:.1f}%**."
+            )
 
     st.markdown("---")
 
-    # Sensitivity heatmap
+    # Sensitivity table (replaces plotly heatmap for immediate readability)
     st.markdown("### 🌡️ Return % at Different Price & Rent Growth Rates")
     appr_axis, esc_axis, irr_grid = compute_sensitivity_grid(
         property_obj, financing_obj, investor_obj, macro
     )
-    st.plotly_chart(
-        create_sensitivity_heatmap(
-            appr_axis,
-            esc_axis,
-            irr_grid,
-            current_appr_pct=property_obj.appreciation_rate * 100.0,
-            current_esc_pct=financing_obj.annual_rent_escalation_pct * 100.0,
-        ),
-        width="stretch",
+    current_appr = property_obj.appreciation_rate * 100.0
+    current_esc = financing_obj.annual_rent_escalation_pct * 100.0
+    scenario_table = sensitivity_table(
+        irr_grid=irr_grid,
+        appr_axis=appr_axis,
+        esc_axis=esc_axis,
+        current_irr=base_res.equity_irr_pct,
+        current_appr_pct=current_appr,
+        current_esc_pct=current_esc,
     )
-    st.caption(
-        "Find your expected yearly price growth on the left and your expected yearly rent increase "
-        "along the bottom — the colour shows the annual return (%) you can expect."
-    )
+    st.dataframe(scenario_table, width="stretch")
+    if base_res.equity_irr_pct is not None:
+        st.caption(
+            f"💡 **What this tells you:** at your {current_appr:.1f}% price growth and {current_esc:.1f}% rent growth, "
+            f"the expected annual return is ~{base_res.equity_irr_pct:.1f}%. (★ highlights your current combination.)"
+        )
+    else:
+        st.caption(
+            f"💡 **What this tells you:** at your {current_appr:.1f}% price growth and {current_esc:.1f}% rent growth, "
+            f"the expected annual return is negative. (★ highlights your current combination.)"
+        )
 
     st.markdown("---")
 
@@ -1766,12 +2036,14 @@ with tab5:
         )
     with ev_cols[1]:
         ev_irr = f"{ev.expected_equity_irr_pct:.2f}%" if ev.expected_equity_irr_pct is not None else "N/A"
+        ev_irr_hint = "<div class='metric-sub' style='color:#60a5fa; font-size:0.74rem; margin-top:2px;'>profit on the money you put in</div>" if simple_mode else ""
         st.markdown(
             f"""
             <div class="metric-card">
                 <div class="metric-label">Expected Annual Return</div>
                 <div class="metric-value">{ev_irr}</div>
                 <div class="metric-sub">FD {ev.fd_post_tax_pct:.2f}% · Nifty {ev.nifty_pct:.2f}%</div>
+                {ev_irr_hint}
             </div>
             """,
             unsafe_allow_html=True,
@@ -1809,11 +2081,6 @@ with tab5:
     st.markdown("---")
 
     # Return decomposition
-    try:
-        import src.advanced_analysis as _adv_mod
-        importlib.reload(_adv_mod)
-    except Exception:
-        pass
     decomp = compute_return_decomposition(base_res)
     total_cap_inv = decomp.get("total_capital_invested", decomp.get("total_equity_invested", 0.0))
     net_cg = decomp.get("net_post_tax_capital_gain", decomp.get("capital_gain", 0.0))
@@ -1879,7 +2146,8 @@ with tab5:
             unsafe_allow_html=True,
         )
 
-    # Methodology glossary collapsible
-    with st.expander("📖 Financial Glossary — What Every Term Means", expanded=False):
-        for term, definition in FINANCIAL_GLOSSARY.items():
-            st.markdown(f"**{term}** — {definition}")
+    # Methodology glossary collapsible (Pro Analyst Mode only)
+    if is_pro_mode:
+        with st.expander("📖 Financial Glossary — What Every Term Means", expanded=False):
+            for term, definition in FINANCIAL_GLOSSARY.items():
+                st.markdown(f"**{term}** — {definition}")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from src.charts import format_inr
 from src.models import (
     GateResult,
     InvestorProfile,
@@ -42,7 +43,7 @@ def evaluate_gate_1_affordability(
     # Strict FAIL conditions
     if post_purchase_cash < 0:
         status = "FAIL"
-        reasons.append(f"Not enough cash upfront: Down payment + buying fees (INR {int(round(required_upfront_cash)):,}) exceed your available savings (INR {int(round(investor.total_liquid_savings_inr)):,}).")
+        reasons.append(f"Not enough cash upfront: Down payment + buying fees ({format_inr(required_upfront_cash, precision=1)}) exceed your available savings ({format_inr(investor.total_liquid_savings_inr, precision=1)}).")
     elif post_purchase_cash < (3.0 * monthly_obligations):
         status = "FAIL"
         reasons.append(f"Safety net too thin: Leftover cash after buying covers only {metrics['buffer_months_actual']:.1f} months of living costs & EMIs (minimum safe floor is 3 months).")
@@ -55,7 +56,7 @@ def evaluate_gate_1_affordability(
         if post_purchase_cash < min_required_reserve:
             status = "WARN"
             shortfall = min_required_reserve - post_purchase_cash
-            reasons.append(f"Low emergency buffer: Leftover cash (INR {int(round(post_purchase_cash)):,}) is below your {investor.emergency_buffer_months_target:.0f}-month emergency fund + planned cash need (INR {int(round(min_required_reserve)):,}; short by INR {int(round(shortfall)):,}).")
+            reasons.append(f"Low emergency buffer: Leftover cash ({format_inr(post_purchase_cash, precision=1)}) is below your {investor.emergency_buffer_months_target:.0f}-month emergency fund + planned cash need ({format_inr(min_required_reserve, precision=1)}; short by {format_inr(shortfall, precision=1)}).")
         if 0.40 < foir <= 0.50:
             status = "WARN"
             reasons.append(f"High EMI load: Monthly EMIs take up {foir * 100:.1f}% of your income (above the comfortable 40% mark).")
@@ -205,7 +206,7 @@ def evaluate_gate_3_yield_valuation(
     # Severe cash-flow deficit exceeding disposable capacity
     if monthly_cash_deficit > (monthly_disposable_surplus + 0.10 * investor.net_monthly_income_inr):
         status = "FAIL"
-        reasons.append(f"Monthly shortfall too high: Year-1 extra monthly cost (INR {int(round(monthly_cash_deficit)):,}) is higher than your spare monthly income (INR {int(round(monthly_disposable_surplus)):,}).")
+        reasons.append(f"Monthly shortfall too high: Year-1 extra monthly cost ({format_inr(monthly_cash_deficit, precision=1)}) is higher than your spare monthly income ({format_inr(monthly_disposable_surplus, precision=1)}).")
 
     if status != "FAIL":
         if market_to_rr_ratio > 2.50:
@@ -216,7 +217,7 @@ def evaluate_gate_3_yield_valuation(
             reasons.append(f"Low rental return: Net rental return is {net_rental_yield:.2f}% per year, below the 2.0% minimum benchmark.")
         if monthly_cash_deficit > monthly_disposable_surplus and monthly_cash_deficit > 0:
             status = "WARN"
-            reasons.append(f"Monthly out-of-pocket drain: Extra monthly cost (INR {int(round(monthly_cash_deficit)):,}) requires dipping into other savings.")
+            reasons.append(f"Monthly out-of-pocket drain: Extra monthly cost ({format_inr(monthly_cash_deficit, precision=1)}) requires dipping into other savings.")
 
     if not reasons:
         reasons.append(f"Pass: Net rental return is {net_rental_yield:.2f}%, price vs. govt rate is reasonable ({market_to_rr_ratio:.2f}x), and monthly cash flow is manageable.")
@@ -284,7 +285,7 @@ def evaluate_gate_4_wealth_creation(
         elif equity_irr >= risk_adjusted_hurdle:
             status = "PASS"
             nifty_irr_str = f"{nifty_post_tax_irr:.2f}%" if nifty_post_tax_irr is not None else f"{nifty_cagr:.2f}%"
-            reasons.append(f"Pass: Your annual return ({equity_irr:.2f}%) clears the post-tax FD + 4% extra reward target ({risk_adjusted_hurdle:.2f}%). vs. Nifty 50 ({nifty_irr_str} after tax): Property gives INR {int(round(re_terminal_equity)):,} vs. Nifty INR {int(round(nifty_terminal)):,} (difference: {base_res.nifty_benchmark.irr_spread_pct:+.2f}%).")
+            reasons.append(f"Pass: Your annual return ({equity_irr:.2f}%) clears the post-tax FD + 4% extra reward target ({risk_adjusted_hurdle:.2f}%). vs. Nifty 50 ({nifty_irr_str} after tax): Property gives {format_inr(re_terminal_equity, precision=1)} vs. Nifty {format_inr(nifty_terminal, precision=1)} (difference: {base_res.nifty_benchmark.irr_spread_pct:+.2f}%).")
         else:
             status = "WARN"
             reasons.append(f"Low extra reward: Your annual return ({equity_irr:.2f}%) beats a post-tax SBI FD ({fd_rate:.2f}%), but misses the +4% extra reward target ({risk_adjusted_hurdle:.2f}%) for property risk.")

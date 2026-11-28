@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple
 from scipy.optimize import brentq
 
 from src.models import (
@@ -952,3 +952,109 @@ def run_full_underwriting_matrix(
         stress_vacancy_shock=stress_vac,
         stress_forced_exit_year_3=stress_exit,
     )
+
+
+def buy_vs_rent(
+    property_input: PropertyInput,
+    financing_input: FinancingInput,
+    investor: InvestorProfile,
+    macro: dict[str, float],
+    base_res: Optional[UnderwritingResult] = None,
+    invest_return_pct: Optional[float] = None,
+) -> dict[str, Any]:
+    """
+    Compares buying the property vs. keeping renting and investing the saved down payment
+    plus yearly cash-flow difference into a diversified portfolio (default: Nifty 50 CAGR).
+    Returns year-by-year net worth series for both strategies and ending wealth summary.
+    """
+    if base_res is None:
+        base_res = run_scenario_underwriting(
+            property_input=property_input,
+            financing_input=financing_input,
+            investor=investor,
+            macro=macro,
+            scenario_appreciation_rate=property_input.appreciation_rate,
+            scenario_vacancy_months=property_input.vacancy_months_avg,
+            scenario_loan_rate=financing_input.home_loan_interest_rate_pct,
+            scenario_exit_discount_pct=0.0,
+            scenario_uc_delay_months=int(round(property_input.avg_uc_delay_months)),
+        )
+
+    h = financing_input.holding_period_years
+    tax_mult = _investor_tax_multiplier(investor)
+    r_gross = (
+        float(invest_return_pct)
+        if invest_return_pct is not None
+        else float(financing_input.nifty_benchmark_cagr_pct)
+    )
+
+    upfront = base_res.loan.required_upfront_cash
+    buy_trajectory: list[float] = [upfront]
+    for idx, cf in enumerate(base_res.annual_cash_flows, start=1):
+        if idx == h:
+            buy_trajectory.append(base_res.exit.net_exit_proceeds)
+        else:
+            buy_trajectory.append(cf.net_realizable_equity)
+
+    # Renting + investing the saved upfront cash + yearly cash-flow difference
+    rent_corpus = upfront
+    rent_principal = upfront
+    rent_invest_trajectory: list[float] = [rent_corpus]
+    rent_schedule_annual: list[float] = []
+
+    for idx, cf in enumerate(base_res.annual_cash_flows, start=1):
+        annual_rent_t = property_input.monthly_rent_inr * 12.0 * (
+            (1.0 + financing_input.annual_rent_escalation_pct) ** (idx - 1)
+        )
+        rent_schedule_annual.append(annual_rent_t)
+
+        # Positive annual_savings means buyer had to top up cash out of pocket,
+        # which the renter saves and adds to the investment portfolio.
+        annual_savings = -cf.net_cash_flow
+        pre_wd = rent_corpus * (1.0 + r_gross)
+        if annual_savings >= 0.0:
+            rent_corpus = max(0.0, pre_wd + annual_savings)
+            rent_principal += annual_savings
+        else:
+            withdrawal = min(pre_wd, -annual_savings)
+            if pre_wd > 0.0:
+                cost_fraction = min(1.0, rent_principal / pre_wd)
+                principal_wd = withdrawal * cost_fraction
+                realized_gain = max(0.0, withdrawal - principal_wd)
+                rent_principal = max(0.0, rent_principal - principal_wd)
+                wd_tax = (
+                    max(0.0, realized_gain - 125_000.0) * 0.125 * tax_mult
+                    if idx > 1
+                    else realized_gain * 0.20 * tax_mult
+                )
+                rent_corpus = max(0.0, pre_wd - withdrawal - wd_tax)
+            else:
+                rent_corpus = 0.0
+        rent_invest_trajectory.append(rent_corpus)
+
+    # Apply final exit capital-gains tax (12.5% above Rs 1.25L exemption) on ending renter portfolio
+    rent_cap_gain = max(0.0, rent_corpus - rent_principal)
+    rent_exit_tax = max(0.0, rent_cap_gain - 125_000.0) * 0.125 * tax_mult
+    rent_ending_net_worth = max(0.0, rent_corpus - rent_exit_tax)
+    rent_invest_trajectory[-1] = rent_ending_net_worth
+
+    buy_ending_net_worth = buy_trajectory[-1]
+    buy_minus_rent = buy_ending_net_worth - rent_ending_net_worth
+    crossover_yr = next(
+        (yr for yr in range(1, len(buy_trajectory)) if buy_trajectory[yr] > rent_invest_trajectory[yr]),
+        None,
+    )
+
+    return {
+        "years": list(range(0, h + 1)),
+        "buy_trajectory": buy_trajectory,
+        "rent_invest_trajectory": rent_invest_trajectory,
+        "rent_schedule_annual": rent_schedule_annual,
+        "cumulative_rent_paid": float(sum(rent_schedule_annual)),
+        "buy_ending_net_worth": float(buy_ending_net_worth),
+        "rent_ending_net_worth": float(rent_ending_net_worth),
+        "buy_minus_rent_inr": float(buy_minus_rent),
+        "winner": "BUY" if buy_ending_net_worth >= rent_ending_net_worth else "RENT",
+        "crossover_year": crossover_yr,
+        "invest_return_pretax_pct": r_gross * 100.0,
+    }

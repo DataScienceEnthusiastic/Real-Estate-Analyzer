@@ -825,5 +825,93 @@ def test_pdf_export_smoke_and_no_missing_glyph():
             os.remove(tmp_path)
 
 
+def test_sensitivity_table_and_simple_amortization_chart():
+    """Verify sensitivity_table styling/formatting and amortization secondary y-axis toggle."""
+    import numpy as np
+    from src.charts import create_amortization_chart, sensitivity_table
+
+    appr_axis = np.array([0.0, 4.0, 8.0, 12.0])
+    esc_axis = np.array([0.0, 5.0, 10.0])
+    irr_grid = np.array([
+        [np.nan, 1.2, 2.5],
+        [4.0, 5.5, 7.0],
+        [7.5, 9.2, 11.0],
+        [11.0, 13.0, 15.1],
+    ])
+
+    styler = sensitivity_table(
+        irr_grid=irr_grid,
+        appr_axis=appr_axis,
+        esc_axis=esc_axis,
+        current_irr=9.2,
+        current_appr_pct=8.0,
+        current_esc_pct=5.0,
+    )
+    assert styler.data.shape == (4, 3)
+    # Highest appreciation row appears first
+    assert list(styler.data.index)[0] == "12.0% Price"
+    html = styler.to_html()
+    assert "★ 9.2%" in html
+    assert "N/A" in html
+
+    sched = [
+        {"year": 1, "principal_paid": 100_000.0, "interest_paid": 350_000.0, "closing_balance": 4_900_000.0},
+        {"year": 2, "principal_paid": 110_000.0, "interest_paid": 340_000.0, "closing_balance": 4_790_000.0},
+    ]
+    simple_fig = create_amortization_chart(sched, show_balance_axis=False)
+    pro_fig = create_amortization_chart(sched, show_balance_axis=True)
+    assert [t.name for t in simple_fig.data] == ["Principal Paid", "Interest Paid"]
+    assert "yaxis2" not in simple_fig.to_plotly_json()["layout"]
+    assert [t.name for t in pro_fig.data] == ["Principal Paid", "Interest Paid", "Remaining Loan Balance"]
+    assert pro_fig.layout.yaxis2.title.text == "Remaining Debt (INR)"
+
+
+def test_buy_vs_rent_and_excel_export():
+    """Verify buy_vs_rent trajectory comparison and openpyxl Excel workbook export."""
+    import io
+    import openpyxl
+    from src.charts import create_buy_vs_rent_chart
+    from src.export_engine import generate_full_dashboard_excel
+    from src.finance_engine import buy_vs_rent
+
+    macro = load_macro_constants()
+    inv = InvestorProfile(
+        net_monthly_income_inr=250_000.0,
+        monthly_living_expenses_inr=75_000.0,
+        existing_monthly_emis_inr=0.0,
+        total_liquid_savings_inr=6_000_000.0,
+        marginal_tax_slab_pct=0.30,
+        tax_regime="new",
+    )
+    p = get_property_market_defaults("411045", "Baner/Balewadi", "2_BHK")
+    fin = FinancingInput(
+        holding_period_years=10,
+        desired_ltv_pct=0.75,
+        monthly_society_maintenance_inr=round(p.expected_sba_sqft * 4.0),
+        annual_property_tax_inr=round(p.carpet_area_sqft * p.rr_rate_primary_sqft * 0.0025),
+    )
+    mat = run_full_underwriting_matrix(p, fin, inv, macro)
+    v = evaluate_master_verdict(inv, p, fin, mat)
+
+    bvr = buy_vs_rent(p, fin, inv, macro, base_res=mat.base)
+    assert len(bvr["years"]) == 11
+    assert len(bvr["buy_trajectory"]) == 11
+    assert len(bvr["rent_invest_trajectory"]) == 11
+    assert bvr["winner"] in ("BUY", "RENT")
+    assert bvr["cumulative_rent_paid"] > 0.0
+
+    fig = create_buy_vs_rent_chart(bvr)
+    assert len(fig.data) == 2
+
+    xlsx_bytes = generate_full_dashboard_excel(p, fin, inv, mat, v, buy_vs_rent_res=bvr)
+    wb = openpyxl.load_workbook(io.BytesIO(xlsx_bytes))
+    assert "Summary & Verdict" in wb.sheetnames
+    assert "Annual Cash Flows" in wb.sheetnames
+    assert "Buy vs Rent" in wb.sheetnames
+    assert wb["Annual Cash Flows"].max_row == 11  # Header + 10 years
+
+
+
+
 
 

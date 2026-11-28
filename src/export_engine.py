@@ -12,6 +12,7 @@ from datetime import datetime
 import io
 from typing import Any, Optional
 import numpy as np
+import pandas as pd
 
 from src.advanced_analysis import (
     compute_break_even_appreciation,
@@ -274,3 +275,105 @@ def generate_full_dashboard_csv(
     writer.writerow(["Return Decomposition: Net Wealth Created", f"{net_w:,.0f}", "INR", "Exact additive reconciliation (Post-Tax Gain + NOI - Loan Interest - Operating Tax)"])
 
     return output.getvalue()
+
+
+def generate_full_dashboard_excel(
+    property_obj: PropertyInput,
+    financing_obj: FinancingInput,
+    investor_obj: InvestorProfile,
+    matrix: ScenarioMatrixResult,
+    verdict: MasterVerdict,
+    buy_vs_rent_res: Optional[dict[str, Any]] = None,
+) -> bytes:
+    """
+    Exports the full underwriting model into a multi-sheet Excel (.xlsx) workbook
+    using pandas.ExcelWriter and openpyxl.
+    """
+    base_res = matrix.base
+    acq = base_res.acquisition
+    loan = base_res.loan
+    exit_val = base_res.exit
+
+    summary_rows = [
+        ("Locality", property_obj.locality_name),
+        ("Pincode", property_obj.pincode),
+        ("Zone / Govt", f"{property_obj.pune_zone} / {property_obj.jurisdiction}"),
+        ("Flat Size", property_obj.bhk.replace("_", " ")),
+        ("Goal", property_obj.use_case),
+        ("Overall Verdict", verdict.status),
+        ("Verdict Summary", verdict.summary),
+        ("Asking Price (INR)", round(acq.agreement_value_inr, 0)),
+        ("All-In Property Cost (INR)", round(acq.all_in_acquisition_cost, 0)),
+        ("Upfront Cash Needed (INR)", round(loan.required_upfront_cash, 0)),
+        ("Bank Loan Amount (INR)", round(loan.loan_amount, 0)),
+        ("Monthly EMI (INR)", round(loan.monthly_emi, 0)),
+        ("Year-1 Net Yield (%)", round(base_res.year_1_net_yield_pct, 2)),
+        ("Annual Return / Equity IRR (%)", round(base_res.equity_irr_pct, 2) if base_res.equity_irr_pct is not None else None),
+        ("Net Profit / Exit Proceeds (INR)", round(exit_val.net_exit_proceeds, 0)),
+        ("Extra Profit vs. Bank FD (INR)", round(base_res.fd_benchmark.net_wealth_advantage_inr, 0)),
+        ("Extra Profit vs. Nifty 50 (INR)", round(base_res.nifty_benchmark.net_wealth_advantage_inr, 0)),
+    ]
+    for g in verdict.gates:
+        summary_rows.append((f"Gate {g.gate_number}: {g.name}", f"{g.status} — {'; '.join(g.reasons)}"))
+    summary_df = pd.DataFrame(summary_rows, columns=["Metric", "Value"])
+
+    cf_df = pd.DataFrame([
+        {
+            "Year": cf.year,
+            "Gross Rent (INR)": round(cf.gross_annual_rent, 0),
+            "Vacancy Loss (INR)": round(cf.vacancy_loss, 0),
+            "Effective Rent (INR)": round(cf.egi, 0),
+            "Operating Costs (INR)": round(cf.opex, 0),
+            "Net Operating Income (INR)": round(cf.noi, 0),
+            "Annual EMI (INR)": round(cf.annual_emi, 0),
+            "Interest Paid (INR)": round(cf.interest_paid, 0),
+            "Principal Repaid (INR)": round(cf.principal_paid, 0),
+            "Income Tax Impact (INR)": round(cf.tax_impact, 0),
+            "Net Cash Flow (INR)": round(cf.net_cash_flow, 0),
+            "Remaining Loan Balance (INR)": round(cf.remaining_loan_balance, 0),
+            "Cash In Hand If Sold (INR)": round(cf.net_realizable_equity, 0),
+        }
+        for cf in base_res.annual_cash_flows
+    ])
+
+    scen_df = pd.DataFrame([
+        {
+            "Scenario": label,
+            "Annual Return (%)": round(sc.equity_irr_pct, 2) if sc.equity_irr_pct is not None else None,
+            "After-Inflation Return (%)": round(sc.real_equity_irr_pct, 2) if sc.real_equity_irr_pct is not None else None,
+            "Final Cash In Hand (INR)": round(sc.exit.net_exit_proceeds, 0),
+            "Year-1 Net Cash Flow (INR)": round(sc.annual_cash_flows[0].net_cash_flow, 0),
+            "Extra Value Today vs FD (INR)": round(sc.npv_inr, 0),
+        }
+        for label, sc in [("Good Market", matrix.best), ("Expected Market", matrix.base), ("Bad Market (Stress)", matrix.worst)]
+    ])
+
+    assumptions_df = pd.DataFrame([
+        ("Monthly Take-Home Salary (INR)", investor_obj.net_monthly_income_inr),
+        ("Monthly Living Expenses (INR)", investor_obj.monthly_living_expenses_inr),
+        ("Available Liquid Savings (INR)", investor_obj.total_liquid_savings_inr),
+        ("Tax Slab (%)", investor_obj.marginal_tax_slab_pct * 100.0),
+        ("Tax Regime", investor_obj.tax_regime),
+        ("Loan % of Price (LTV %)", financing_obj.desired_ltv_pct * 100.0),
+        ("Loan Interest Rate (%)", financing_obj.home_loan_interest_rate_pct * 100.0),
+        ("Loan Tenure (Years)", financing_obj.loan_tenure_years),
+        ("Holding Period (Years)", financing_obj.holding_period_years),
+        ("Expected Yearly Price Growth (%)", property_obj.appreciation_rate * 100.0),
+        ("Expected Yearly Rent Increase (%)", financing_obj.annual_rent_escalation_pct * 100.0),
+    ], columns=["Parameter", "Value"])
+
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        summary_df.to_excel(writer, sheet_name="Summary & Verdict", index=False)
+        cf_df.to_excel(writer, sheet_name="Annual Cash Flows", index=False)
+        scen_df.to_excel(writer, sheet_name="Market Scenarios", index=False)
+        if buy_vs_rent_res is not None:
+            bvr_df = pd.DataFrame({
+                "Year": buy_vs_rent_res["years"],
+                "Buy Home Net Equity (INR)": [round(v, 0) for v in buy_vs_rent_res["buy_trajectory"]],
+                "Keep Renting & Invest (INR)": [round(v, 0) for v in buy_vs_rent_res["rent_invest_trajectory"]],
+            })
+            bvr_df.to_excel(writer, sheet_name="Buy vs Rent", index=False)
+        assumptions_df.to_excel(writer, sheet_name="Assumptions", index=False)
+
+    return buf.getvalue()
