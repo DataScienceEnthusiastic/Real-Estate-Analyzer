@@ -20,7 +20,8 @@ from typing import Optional
 import numpy as np
 from scipy.optimize import brentq
 
-from src.finance_engine import run_scenario_underwriting
+from src.decision_gates import evaluate_master_verdict
+from src.finance_engine import run_full_underwriting_matrix, run_scenario_underwriting
 from src.models import (
     ExpectedValueResult,
     FinancingInput,
@@ -350,3 +351,41 @@ def compute_return_decomposition(base_res: UnderwritingResult) -> dict[str, floa
         "net_rental_yield_pct": base_res.year_1_net_yield_pct,
         "appreciation_cagr_pct": appreciation_cagr,
     }
+
+
+def solve_max_go_price(
+    property_input: PropertyInput,
+    financing_input: FinancingInput,
+    investor: InvestorProfile,
+    macro: dict[str, float],
+    min_ratio: float = 0.50,
+) -> Optional[float]:
+    """
+    Binary-searches for the highest asking price (within `[min_ratio * price, price]`)
+    where all 4 safety gates pass (`GO`) or returns `None` if even `min_ratio * price`
+    does not turn `GO`.
+    """
+    orig_price = float(property_input.agreement_value_inr)
+    if orig_price <= 0.0:
+        return None
+
+    def _is_go(price_val: float) -> bool:
+        prop_test = replace(property_input, agreement_value_inr=price_val)
+        mat_test = run_full_underwriting_matrix(prop_test, financing_input, investor, macro)
+        return evaluate_master_verdict(investor, prop_test, financing_input, mat_test).status == "GO"
+
+    if _is_go(orig_price):
+        return orig_price
+
+    lo = orig_price * min_ratio
+    if not _is_go(lo):
+        return None
+
+    hi = orig_price
+    for _ in range(12):
+        mid = 0.5 * (lo + hi)
+        if _is_go(mid):
+            lo = mid
+        else:
+            hi = mid
+    return float(round(lo / 10_000.0) * 10_000.0)

@@ -588,11 +588,14 @@ def sensitivity_table(
     current_irr: Optional[float] = None,
     current_appr_pct: Optional[float] = None,
     current_esc_pct: Optional[float] = None,
+    fd_rate_pct: Optional[float] = None,
+    target_hurdle_pct: Optional[float] = None,
 ):
     """
     Returns a color-graded pandas Styler table of expected annual returns (%)
     across property price growth (rows) and rent growth (columns), keeping exact
-    numbers readable and highlighting the user's current combination with a star.
+    numbers readable, anchoring color scale to FD/Target hurdles when supplied,
+    and highlighting the user's current combination with a star.
     """
     appr_desc = np.asarray(appr_axis, dtype=float)[::-1]
     esc_vals = np.asarray(esc_axis, dtype=float)
@@ -618,7 +621,14 @@ def sensitivity_table(
         target_row_label = row_labels[r_idx]
         target_col_label = col_labels[c_idx]
 
-    styler = df.style.background_gradient(cmap="RdYlGn", axis=None)
+    grad_kwargs: dict = {"cmap": "RdYlGn", "axis": None}
+    if fd_rate_pct is not None and target_hurdle_pct is not None:
+        finite_vals = grid_desc[~np.isnan(grid_desc)]
+        grid_hi = float(np.max(finite_vals)) if finite_vals.size > 0 else target_hurdle_pct + 4.0
+        grad_kwargs["vmin"] = max(-2.0, float(fd_rate_pct) - 2.0)
+        grad_kwargs["vmax"] = max(float(target_hurdle_pct) + 4.0, min(grid_hi, float(target_hurdle_pct) + 8.0))
+
+    styler = df.style.background_gradient(**grad_kwargs)
     styler = styler.format(lambda v: "N/A" if pd.isna(v) else f"{v:.1f}%", na_rep="N/A")
 
     if target_row_label is not None and target_col_label is not None:

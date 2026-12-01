@@ -911,6 +911,61 @@ def test_buy_vs_rent_and_excel_export():
     assert wb["Annual Cash Flows"].max_row == 11  # Header + 10 years
 
 
+def test_prepayment_max_go_price_and_pdf_bvr():
+    """Verify annual loan prepayment savings, max GO price solver, and PDF Buy vs Rent summary."""
+    import io
+    import pypdf
+    from src.advanced_analysis import compute_return_decomposition, solve_max_go_price
+    from src.charts import sensitivity_table
+    from src.finance_engine import buy_vs_rent
+    from src.pdf_generator import generate_underwriting_pdf
+    import numpy as np
+
+    macro = load_macro_constants()
+    inv = InvestorProfile(250_000.0, 75_000.0, 0.0, 6_000_000.0, marginal_tax_slab_pct=0.30, tax_regime="new")
+    p = get_property_market_defaults("411045", "Baner/Balewadi", "2_BHK")
+    maint = round(p.expected_sba_sqft * 4.0)
+    ptax = round(p.carpet_area_sqft * p.rr_rate_primary_sqft * 0.0025)
+
+    fin_base = FinancingInput(holding_period_years=10, desired_ltv_pct=0.75, monthly_society_maintenance_inr=maint, annual_property_tax_inr=ptax)
+    fin_prepay = FinancingInput(holding_period_years=10, desired_ltv_pct=0.75, monthly_society_maintenance_inr=maint, annual_property_tax_inr=ptax, annual_prepayment_inr=300_000.0)
+
+    mat_base = run_full_underwriting_matrix(p, fin_base, inv, macro)
+    mat_prepay = run_full_underwriting_matrix(p, fin_prepay, inv, macro)
+    int_base = sum(cf.interest_paid for cf in mat_base.base.annual_cash_flows)
+    int_prepay = sum(cf.interest_paid for cf in mat_prepay.base.annual_cash_flows)
+    assert int_prepay < int_base
+    assert mat_prepay.base.loan.remaining_loan_balance_H < mat_base.base.loan.remaining_loan_balance_H
+    decomp = compute_return_decomposition(mat_prepay.base)
+    assert abs(decomp["net_wealth_created"] - (decomp["net_post_tax_capital_gain"] + decomp["cumulative_noi"] - decomp["cumulative_loan_interest"] - decomp["cumulative_operating_tax"])) < 1.0
+
+    # Benchmark-anchored sensitivity table + max GO price solver + PDF with Buy vs Rent
+    bvr = buy_vs_rent(p, fin_base, inv, macro, base_res=mat_base.base, invest_return_pct=0.10, renter_move_friction_months=1.0)
+    v = evaluate_master_verdict(inv, p, fin_base, mat_base)
+    pdf_bytes = generate_underwriting_pdf(p, fin_base, inv, mat_base, v, {}, {}, {}, macro, buy_vs_rent_res=bvr)
+    pdf_text = "".join(pg.extract_text() or "" for pg in pypdf.PdfReader(io.BytesIO(pdf_bytes)).pages)
+    assert "9B. Buy vs. Keep Renting" in pdf_text
+    assert "■" not in pdf_text
+
+    # Solve max GO price on a borderline deal
+    max_go = solve_max_go_price(p, fin_base, inv, macro)
+    if max_go is not None:
+        assert max_go <= p.agreement_value_inr
+
+    styler = sensitivity_table(
+        np.array([[4.0, 5.0], [9.0, 10.0]]),
+        np.array([2.0, 8.0]),
+        np.array([0.0, 5.0]),
+        current_irr=9.0,
+        current_appr_pct=8.0,
+        current_esc_pct=0.0,
+        fd_rate_pct=4.16,
+        target_hurdle_pct=8.16,
+    )
+    assert "★ 9.0%" in styler.to_html()
+
+
+
 
 
 

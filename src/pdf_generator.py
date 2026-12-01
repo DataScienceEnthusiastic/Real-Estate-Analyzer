@@ -145,6 +145,7 @@ def generate_underwriting_pdf(
     zone_row: Any,
     macro: dict[str, float],
     all_zone_recommendations: Optional[list[LocalityRecommendation]] = None,
+    buy_vs_rent_res: Optional[dict[str, Any]] = None,
 ) -> bytes:
     """Generates a complete, multi-page institutional PDF underwriting memorandum with embedded charts."""
     buf = io.BytesIO()
@@ -1161,6 +1162,34 @@ def generate_underwriting_pdf(
         )
 
     story.append(KeepTogether(sec9_elements))
+
+    if buy_vs_rent_res is not None:
+        story.append(Spacer(1, 8))
+        story.append(Paragraph("9B. Buy vs. Keep Renting & Invest Savings Summary", style_sec_heading_sm))
+        bvr_diff = buy_vs_rent_res.get("buy_minus_rent_inr", 0.0)
+        bvr_adv_str = f"+{_inr(bvr_diff)} (Buying Wins)" if bvr_diff >= 0 else f"{_inr(bvr_diff)} (Renting & Investing Wins)"
+        bvr_rows = [
+            [
+                Paragraph("<b>Metric</b>", style_table_header),
+                Paragraph("<b>Value</b>", style_table_header),
+            ],
+            [Paragraph("Strategy Winner (After Exit)", style_table_cell_bold), Paragraph(str(buy_vs_rent_res.get("winner", "BUY")), style_table_cell_bold)],
+            [Paragraph("Buy Home Ending Net Equity", style_table_cell), Paragraph(_inr(buy_vs_rent_res.get("buy_ending_net_worth", 0.0)), style_table_cell_right)],
+            [Paragraph(f"Keep Renting & Invest ({buy_vs_rent_res.get('invest_return_pretax_pct', 10.0):.1f}%/yr pre-tax)", style_table_cell), Paragraph(_inr(buy_vs_rent_res.get("rent_ending_net_worth", 0.0)), style_table_cell_right)],
+            [Paragraph("Net Buy Advantage vs. Renting", style_table_cell_bold), Paragraph(bvr_adv_str, style_table_cell_right)],
+            [Paragraph("Cumulative Rent Avoided / Paid", style_table_cell), Paragraph(_inr(buy_vs_rent_res.get("cumulative_rent_paid", 0.0)), style_table_cell_right)],
+        ]
+        t_bvr = Table(bvr_rows, colWidths=[300, 223])
+        t_bvr.setStyle(
+            TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), c_slate_dark),
+                ("GRID", (0, 0), (-1, -1), 0.5, c_border),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, c_slate_light]),
+                ("PADDING", (0, 0), (-1, -1), 4.0),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ])
+        )
+        story.append(KeepTogether([t_bvr, Spacer(1, 6)]))
 
     # =========================================================================
     # SECTION 10 (CONDITIONAL): ALL-ZONES TOP 3 LOCALITY RECOMMENDER REPORT

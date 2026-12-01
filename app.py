@@ -45,6 +45,7 @@ from src.advanced_analysis import (
     compute_return_decomposition,
     compute_sensitivity_grid,
     compute_tornado_data,
+    solve_max_go_price,
 )
 from src.decision_gates import evaluate_master_verdict
 from src.explainer import (
@@ -403,6 +404,86 @@ def get_cached_loc_df():
     return load_locality_master()
 
 
+@st.cache_data(show_spinner=False)
+def get_cached_ranked_localities(
+    bhk: str,
+    use_case: str,
+    property_status: str,
+    buyer_ownership: str,
+    brokerage_enabled: bool,
+    sell_brokerage_enabled: bool,
+    expected_possession_months: int,
+    financing_template: FinancingInput,
+    investor: InvestorProfile,
+    macro: dict[str, float],
+    _loc_df: pd.DataFrame,
+):
+    return rank_top_localities(
+        bhk=bhk,
+        use_case=use_case,
+        property_status=property_status,
+        buyer_ownership=buyer_ownership,
+        brokerage_enabled=brokerage_enabled,
+        sell_brokerage_enabled=sell_brokerage_enabled,
+        expected_possession_months=expected_possession_months,
+        financing_template=financing_template,
+        investor=investor,
+        macro=macro,
+        loc_df=_loc_df,
+        top_n=3,
+        include_all=True,
+    )
+
+
+@st.cache_data(show_spinner=False)
+def get_cached_sensitivity_grid(property_input: PropertyInput, financing_input: FinancingInput, investor: InvestorProfile, macro: dict[str, float]):
+    return compute_sensitivity_grid(property_input, financing_input, investor, macro)
+
+
+@st.cache_data(show_spinner=False)
+def get_cached_tornado(property_input: PropertyInput, financing_input: FinancingInput, investor: InvestorProfile, macro: dict[str, float]):
+    return compute_tornado_data(property_input, financing_input, investor, macro)
+
+
+@st.cache_data(show_spinner=False)
+def get_cached_break_even(property_input: PropertyInput, financing_input: FinancingInput, investor: InvestorProfile, macro: dict[str, float]):
+    return compute_break_even_appreciation(property_input, financing_input, investor, macro)
+
+
+@st.cache_data(show_spinner=False)
+def get_cached_max_go_price(property_input: PropertyInput, financing_input: FinancingInput, investor: InvestorProfile, macro: dict[str, float]):
+    return solve_max_go_price(property_input, financing_input, investor, macro)
+
+
+@st.cache_data(show_spinner=False)
+def get_cached_pdf_bytes(property_obj, financing_obj, investor_obj, matrix, verdict, loc_row, unit_row, zone_row, macro, all_ranked, bvr_res):
+    return generate_underwriting_pdf(
+        property_obj=property_obj,
+        financing_obj=financing_obj,
+        investor_obj=investor_obj,
+        matrix=matrix,
+        verdict=verdict,
+        loc_row=loc_row,
+        unit_row=unit_row,
+        zone_row=zone_row,
+        macro=macro,
+        all_zone_recommendations=all_ranked,
+        buy_vs_rent_res=bvr_res,
+    )
+
+
+@st.cache_data(show_spinner=False)
+def get_cached_excel_bytes(property_obj, financing_obj, investor_obj, matrix, verdict, bvr_res):
+    return generate_full_dashboard_excel(
+        property_obj=property_obj,
+        financing_obj=financing_obj,
+        investor_obj=investor_obj,
+        matrix=matrix,
+        verdict=verdict,
+        buy_vs_rent_res=bvr_res,
+    )
+
+
 macro = get_cached_macro()
 merged_df = get_cached_merged()
 zones = get_cached_zones()
@@ -421,6 +502,8 @@ if not st.session_state.get("_qp_loaded"):
         st.session_state["qp_bhk"] = _qp["bhk"]
     if _qp.get("goal") in ("investment_rental", "self_use"):
         st.session_state["qp_goal"] = _qp["goal"]
+    if _qp.get("regime") in ("new", "old"):
+        st.session_state["qp_regime"] = _qp["regime"]
     if _qp.get("loc"):
         _all_loc_strs = [f"{r['pincode']} - {r['locality_name']}" for r in get_localities("All Zones")]
         if _qp["loc"] in _all_loc_strs:
@@ -429,6 +512,9 @@ if not st.session_state.get("_qp_loaded"):
         ("inc", "qp_inc", 30_000.0, 10_000_000.0),
         ("exp", "qp_exp", 10_000.0, 5_000_000.0),
         ("sav", "qp_sav", 100_000.0, 200_000_000.0),
+        ("slab", "qp_slab", 0.0, 0.30),
+        ("rate", "qp_rate", 4.0, 16.0),
+        ("prepay", "qp_prepay", 0.0, 1_000_000.0),
     ]:
         if _qp_k in _qp:
             try:
@@ -444,6 +530,21 @@ if not st.session_state.get("_qp_loaded"):
                 st.session_state["qp_hold"] = _h
         except (TypeError, ValueError):
             pass
+    _prop_ovr = {}
+    for _qp_k, _ss_k, _lo, _hi in [
+        ("price", "override_agreement", 500_000.0, 250_000_000.0),
+        ("rent", "override_rent", 0.0, 2_000_000.0),
+        ("appr", "override_appreciation", 0.0, 25.0),
+    ]:
+        if _qp_k in _qp:
+            try:
+                _v = float(_qp[_qp_k])
+                if _lo <= _v <= _hi:
+                    _prop_ovr[_ss_k] = _v
+            except (TypeError, ValueError):
+                pass
+    if _prop_ovr:
+        st.session_state["_qp_apply_prop_overrides"] = _prop_ovr
 
 st.session_state.setdefault("view_mode", "Simple Buyer Mode")
 st.session_state.setdefault("qp_zone", "All Zones")
@@ -452,7 +553,11 @@ st.session_state.setdefault("qp_goal", "investment_rental")
 st.session_state.setdefault("qp_inc", 250_000.0)
 st.session_state.setdefault("qp_exp", 75_000.0)
 st.session_state.setdefault("qp_sav", 6_000_000.0)
+st.session_state.setdefault("qp_slab", 0.30)
+st.session_state.setdefault("qp_regime", "new")
+st.session_state.setdefault("qp_rate", float(macro["base_home_loan_rate_pct"] * 100.0))
 st.session_state.setdefault("qp_hold", 10)
+st.session_state.setdefault("qp_prepay", 0.0)
 
 # ---------------------------------------------------------
 # SIDEBAR: 4-TIER HIERARCHICAL INPUTS
@@ -535,6 +640,10 @@ with st.sidebar:
     if st.session_state.get("active_benchmark_key") != benchmark_key:
         st.session_state["active_benchmark_key"] = benchmark_key
         _sync_benchmarks_to_state(defaults)
+    _pending_ovr = st.session_state.pop("_qp_apply_prop_overrides", None)
+    if _pending_ovr:
+        for _k, _v in _pending_ovr.items():
+            st.session_state[_k] = _v
 
     # Reset button
     if st.button("↺ Reset to Market Benchmarks", width="stretch"):
@@ -680,14 +789,14 @@ with st.sidebar:
         tax_slab = st.selectbox(
             "Tax Slab (%)",
             [0.0, 0.05, 0.10, 0.15, 0.20, 0.30],
-            index=5,
+            key="qp_slab",
             format_func=lambda x: f"{int(x * 100)}%",
         )
     with col_t2:
         tax_regime = st.selectbox(
             "Tax Regime",
             ["new", "old"],
-            index=0,
+            key="qp_regime",
             format_func=lambda x: "New (No set-off)" if x == "new" else "Old (₹2L loss set-off)",
         )
 
@@ -722,13 +831,24 @@ with st.sidebar:
             "Home Loan Interest Rate (%)",
             min_value=4.0,
             max_value=16.0,
-            value=float(macro["base_home_loan_rate_pct"] * 100.0),
             step=0.10,
             format="%.2f",
+            key="qp_rate",
         ) / 100.0
 
         loan_tenure = st.slider("Loan Tenure (Years)", min_value=5, max_value=30, value=20, step=1)
         holding_period = st.slider("Holding Period (Years)", min_value=2, max_value=25, step=1, key="qp_hold")
+        if holding_period <= 2:
+            st.caption("⚠️ ≤ 24 months hold: sale profit is taxed at your salary tax slab instead of the 12.5% long-term rate.")
+
+        annual_prepayment_inr = st.slider(
+            "Extra Yearly Loan Prepayment (INR)",
+            min_value=0.0,
+            max_value=1_000_000.0,
+            step=50_000.0,
+            key="qp_prepay",
+            help="Optional yearly lump-sum paid straight toward loan principal to finish your loan early and cut interest.",
+        )
 
         rent_escalation = st.number_input(
             "Yearly Rent Increase (%)",
@@ -860,6 +980,7 @@ financing_obj = FinancingInput(
     loan_origination_and_motd_pct=loan_motd_pct,
     mean_revert_appreciation_after_yr5=mean_revert_appr,
     long_term_appreciation_anchor_pct=0.065,
+    annual_prepayment_inr=annual_prepayment_inr,
 )
 
 investor_obj = InvestorProfile(
@@ -884,6 +1005,13 @@ _share_qp = {
     "exp": str(int(round(living_expenses))),
     "sav": str(int(round(liquid_savings))),
     "hold": str(int(holding_period)),
+    "regime": tax_regime,
+    "slab": f"{tax_slab:.2f}",
+    "rate": f"{home_loan_rate * 100:.2f}",
+    "prepay": str(int(round(annual_prepayment_inr))),
+    "price": str(int(round(agreement_val_input))),
+    "rent": str(int(round(monthly_rent_input))),
+    "appr": f"{appreciation_pct_input:.2f}",
     "mode": view_mode,
 }
 if any(st.query_params.get(k) != v for k, v in _share_qp.items()):
@@ -893,7 +1021,14 @@ if any(st.query_params.get(k) != v for k, v in _share_qp.items()):
 matrix = run_full_underwriting_matrix(property_obj, financing_obj, investor_obj, macro)
 verdict = evaluate_master_verdict(investor_obj, property_obj, financing_obj, matrix)
 base_res = matrix.base
-bvr_res = buy_vs_rent(property_obj, financing_obj, investor_obj, macro, base_res=base_res)
+bvr_res = buy_vs_rent(
+    property_obj,
+    financing_obj,
+    investor_obj,
+    macro,
+    base_res=base_res,
+    renter_move_friction_months=1.0,
+)
 
 # Look up selected locality, unit, and zone reference rows for glass-box explainers
 loc_records = loc_df[(loc_df["pincode"] == sel_pincode) & (loc_df["locality_name"] == sel_loc_name)]
@@ -907,9 +1042,9 @@ unit_row = unit_records.iloc[0].to_dict() if not unit_records.empty else {}
 zone_records = zone_df[zone_df["pune_zone"] == defaults.pune_zone]
 zone_row = zone_records.iloc[0].to_dict() if not zone_records.empty else {}
 
-# Pre-compute All-Zones top recommendations once so both PDF export and UI panel include them
+# Cached All-Zones ranking (eliminates repeated 43-pincode runs on slider tweaks)
 all_ranked = (
-    rank_top_localities(
+    get_cached_ranked_localities(
         bhk=selected_bhk,
         use_case=use_case,
         property_status=prop_status,
@@ -920,9 +1055,7 @@ all_ranked = (
         financing_template=financing_obj,
         investor=investor_obj,
         macro=macro,
-        loc_df=loc_df,
-        top_n=3,
-        include_all=True,
+        _loc_df=loc_df,
     )
     if selected_zone_filter == "All Zones"
     else None
@@ -947,7 +1080,7 @@ with col_top_title:
         unsafe_allow_html=True,
     )
 with col_top_action:
-    pdf_report_bytes = generate_underwriting_pdf(
+    pdf_report_bytes = get_cached_pdf_bytes(
         property_obj=property_obj,
         financing_obj=financing_obj,
         investor_obj=investor_obj,
@@ -957,15 +1090,16 @@ with col_top_action:
         unit_row=unit_row,
         zone_row=zone_row,
         macro=macro,
-        all_zone_recommendations=all_ranked,
+        all_ranked=all_ranked,
+        bvr_res=bvr_res,
     )
-    excel_report_bytes = generate_full_dashboard_excel(
+    excel_report_bytes = get_cached_excel_bytes(
         property_obj=property_obj,
         financing_obj=financing_obj,
         investor_obj=investor_obj,
         matrix=matrix,
         verdict=verdict,
-        buy_vs_rent_res=bvr_res,
+        bvr_res=bvr_res,
     )
     dl_col1, dl_col2 = st.columns(2)
     with dl_col1:
@@ -1478,6 +1612,15 @@ with tab1:
                     f"**Improve Risk Premium (Gate 4):** Return (**{irr_display}**) beats FD (**{fd_r:.2f}%**) but is below the **{hurdle_r:.2f}%** risk-adjusted target — lower loan rate or longer hold improves spread."
                 )
         if fix_tips:
+            max_go_price = get_cached_max_go_price(property_obj, financing_obj, investor_obj, macro)
+            if max_go_price is not None and max_go_price < property_obj.agreement_value_inr:
+                save_needed = property_obj.agreement_value_inr - max_go_price
+                disc_req = (save_needed / property_obj.agreement_value_inr) * 100.0
+                fix_tips.insert(
+                    0,
+                    f"**Auto-Solved Target Price for Full GO:** Negotiating down to **{format_inr(max_go_price, precision=1)}** "
+                    f"(-{disc_req:.1f}% / save **{format_inr(save_needed, precision=1)}**) turns all 4 safety gates Green (`PASS`).",
+                )
             with st.expander("🛠️ How Can You Turn This Deal Into a GO? (Actionable Fixes)", expanded=(verdict.status == "NO-GO")):
                 for tip in fix_tips:
                     st.markdown(f"- {tip}")
@@ -1539,7 +1682,25 @@ with tab1:
 # ---------------------------------------------------------
 with tab2:
     st.markdown("### 📅 Year-by-Year Cash Flow & Loan Schedule")
-    st.caption("Plain-English yearly summary of rent, EMI, taxes, your monthly pocket impact, and realizable profit if sold.")
+    if annual_prepayment_inr > 0:
+        base_no_prepay = run_scenario_underwriting(
+            property_obj,
+            replace(financing_obj, annual_prepayment_inr=0.0),
+            investor_obj,
+            macro,
+            property_obj.appreciation_rate,
+            property_obj.vacancy_months_avg,
+            financing_obj.home_loan_interest_rate_pct,
+            0.0,
+            int(round(property_obj.avg_uc_delay_months)),
+        )
+        saved_int = sum(c.interest_paid for c in base_no_prepay.annual_cash_flows) - sum(c.interest_paid for c in base_res.annual_cash_flows)
+        st.caption(
+            f"Plain-English yearly summary of rent, EMI, your monthly pocket impact, and realizable profit if sold. "
+            f"(Extra prepayment of **{format_inr(annual_prepayment_inr, precision=1)}/yr** saves **{format_inr(saved_int, precision=1)}** in bank interest over {holding_period} yrs!)"
+        )
+    else:
+        st.caption("Plain-English yearly summary of rent, EMI, your monthly pocket impact, and realizable profit if sold.")
 
     if is_pro_mode:
         show_full_accounting = st.checkbox(
@@ -1568,12 +1729,10 @@ with tab2:
             "Closing Loan Balance": row.remaining_loan_balance,
             "Net Equity": row.net_equity,
         })
-        tax_label_val = -row.tax_impact  # positive = tax saved, negative = tax paid
         compact_records.append({
             "Year": f"Yr {row.year}",
             "Rent Collected": format_inr(row.egi, precision=2),
             "Total EMI Paid": format_inr(row.annual_emi, precision=2),
-            "Tax Saved / (Paid)": format_inr(tax_label_val, precision=2),
             "Pocket Impact (Yearly)": format_inr(row.net_cash_flow, precision=2),
             "Pocket Impact (Monthly)": f"{format_inr(row.net_cash_flow / 12.0, precision=1)}/mo",
             "Cash In Hand If Sold": format_inr(row.net_realizable_equity, precision=2),
@@ -1750,19 +1909,42 @@ with tab3:
         unsafe_allow_html=True,
     )
 
-    # Buy vs. Keep-Renting 2-Line Wealth Trend (Phase 6.1)
+    # Buy vs. Keep-Renting 2-Line Wealth Trend (Phase 6.1 & Phase C presets)
     st.markdown("### 🏠 Buy Home vs. Keep Renting & Invest Savings")
-    bvr_fig = create_buy_vs_rent_chart(bvr_res)
+    bvr_choice = st.radio(
+        "Where would the renter invest saved down payment & monthly top-ups?",
+        ["Balanced MF (10.0%/yr)", f"Nifty 50 Stocks ({nifty_benchmark * 100:.1f}%/yr)", f"Safe Bank FD ({macro['liquid_benchmark_fd_rate_pct'] * 100:.1f}%/yr)"],
+        index=0,
+        horizontal=True,
+        key="bvr_invest_preset",
+    )
+    if bvr_choice.startswith("Balanced"):
+        _bvr_rate = 0.10
+    elif bvr_choice.startswith("Safe"):
+        _bvr_rate = macro["liquid_benchmark_fd_rate_pct"]
+    else:
+        _bvr_rate = nifty_benchmark
+
+    bvr_ui_res = buy_vs_rent(
+        property_obj,
+        financing_obj,
+        investor_obj,
+        macro,
+        base_res=base_res,
+        invest_return_pct=_bvr_rate,
+        renter_move_friction_months=1.0,
+    )
+    bvr_fig = create_buy_vs_rent_chart(bvr_ui_res)
     st.plotly_chart(bvr_fig, width="stretch")
-    bvr_diff = bvr_res["buy_minus_rent_inr"]
+    bvr_diff = bvr_ui_res["buy_minus_rent_inr"]
     bvr_winner_msg = (
         f"Buying finishes ahead by **+{format_inr(bvr_diff, precision=1)}**"
         if bvr_diff >= 0
         else f"Keeping renting & investing the difference finishes ahead by **+{format_inr(abs(bvr_diff), precision=1)}**"
     )
     st.caption(
-        f"💡 **Verdict:** Over {holding_period} yrs (assuming saved cash earns {bvr_res['invest_return_pretax_pct']:.1f}%/yr before tax), "
-        f"{bvr_winner_msg} (**Buy:** {format_inr(bvr_res['buy_ending_net_worth'], precision=1)} vs **Rent & Invest:** {format_inr(bvr_res['rent_ending_net_worth'], precision=1)})."
+        f"💡 **Verdict:** Over {holding_period} yrs (assuming saved cash earns {bvr_ui_res['invest_return_pretax_pct']:.1f}%/yr before tax), "
+        f"{bvr_winner_msg} (**Buy:** {format_inr(bvr_ui_res['buy_ending_net_worth'], precision=1)} vs **Rent & Invest:** {format_inr(bvr_ui_res['rent_ending_net_worth'], precision=1)})."
     )
 
     # Dedicated Stress Test Cards
@@ -1915,7 +2097,7 @@ with tab5:
     )
 
     # Break-even appreciation vs liquid benchmarks
-    be = compute_break_even_appreciation(property_obj, financing_obj, investor_obj, macro)
+    be = get_cached_break_even(property_obj, financing_obj, investor_obj, macro)
     be_c1, be_c2, be_c3 = st.columns(3)
     with be_c1:
         be_val = be["break_even_vs_fd_pct"]
@@ -1964,7 +2146,7 @@ with tab5:
 
     # Tornado: what drives the outcome
     st.markdown("### 🔀 What Moves Your Profit Most?")
-    tornado_items = compute_tornado_data(property_obj, financing_obj, investor_obj, macro)
+    tornado_items = get_cached_tornado(property_obj, financing_obj, investor_obj, macro)
     st.plotly_chart(create_tornado_chart(tornado_items), width="stretch")
     if tornado_items:
         top_drv = tornado_items[0]
@@ -1993,13 +2175,15 @@ with tab5:
 
     st.markdown("---")
 
-    # Sensitivity table (replaces plotly heatmap for immediate readability)
+    # Sensitivity table (replaces plotly heatmap for immediate readability, benchmark-anchored)
     st.markdown("### 🌡️ Return % at Different Price & Rent Growth Rates")
-    appr_axis, esc_axis, irr_grid = compute_sensitivity_grid(
+    appr_axis, esc_axis, irr_grid = get_cached_sensitivity_grid(
         property_obj, financing_obj, investor_obj, macro
     )
     current_appr = property_obj.appreciation_rate * 100.0
     current_esc = financing_obj.annual_rent_escalation_pct * 100.0
+    fd_bench_pct = base_res.fd_benchmark.annual_return_pct
+    target_bench_pct = fd_bench_pct + 4.0
     scenario_table = sensitivity_table(
         irr_grid=irr_grid,
         appr_axis=appr_axis,
@@ -2007,34 +2191,39 @@ with tab5:
         current_irr=base_res.equity_irr_pct,
         current_appr_pct=current_appr,
         current_esc_pct=current_esc,
+        fd_rate_pct=fd_bench_pct,
+        target_hurdle_pct=target_bench_pct,
     )
     st.dataframe(scenario_table, width="stretch")
     if base_res.equity_irr_pct is not None:
         st.caption(
             f"💡 **What this tells you:** at your {current_appr:.1f}% price growth and {current_esc:.1f}% rent growth, "
-            f"the expected annual return is ~{base_res.equity_irr_pct:.1f}%. (★ highlights your current combination.)"
+            f"the expected annual return is ~{base_res.equity_irr_pct:.1f}% (★ marks you). "
+            f"Color guide: Red = below Bank FD ({fd_bench_pct:.1f}%) · Yellow = beats FD · Green = beats Target ({target_bench_pct:.1f}%+)."
         )
     else:
         st.caption(
             f"💡 **What this tells you:** at your {current_appr:.1f}% price growth and {current_esc:.1f}% rent growth, "
-            f"the expected annual return is negative. (★ highlights your current combination.)"
+            f"the expected annual return is negative (★ marks you). "
+            f"Color guide: Red = below Bank FD ({fd_bench_pct:.1f}%) · Yellow = beats FD · Green = beats Target ({target_bench_pct:.1f}%+)."
         )
 
     st.markdown("---")
 
     # Probability-weighted expected value
     st.markdown("### 🎲 Average Expected Profit Across Market Scenarios")
-    st.caption(
-        "Set how likely you think the Good, Expected, and Bad market scenarios are; "
-        "we combine them into one average expected outcome."
-    )
-    pr_c1, pr_c2, pr_c3 = st.columns(3)
-    with pr_c1:
-        p_best = st.slider("Chance of Good Market (%)", 0, 100, 25, 5)
-    with pr_c2:
-        p_base = st.slider("Chance of Expected Market (%)", 0, 100, 50, 5)
-    with pr_c3:
-        p_worst = st.slider("Chance of Bad Market (%)", 0, 100, 25, 5)
+    with st.expander("🎚️ Customize Market Odds (Default: 25% Good · 50% Expected · 25% Bad)", expanded=is_pro_mode):
+        st.caption(
+            "Adjust how likely you think the Good, Expected, and Bad market scenarios are; "
+            "we combine them into one average expected outcome below."
+        )
+        pr_c1, pr_c2, pr_c3 = st.columns(3)
+        with pr_c1:
+            p_best = st.slider("Chance of Good Market (%)", 0, 100, 25, 5)
+        with pr_c2:
+            p_base = st.slider("Chance of Expected Market (%)", 0, 100, 50, 5)
+        with pr_c3:
+            p_worst = st.slider("Chance of Bad Market (%)", 0, 100, 25, 5)
 
     ev = compute_probability_weighted(
         property_obj, financing_obj, investor_obj, macro,

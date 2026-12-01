@@ -64,6 +64,7 @@ class FinancingInput:
     loan_origination_and_motd_pct: float = 0.0
     mean_revert_appreciation_after_yr5: bool = False
     long_term_appreciation_anchor_pct: float = 0.065
+    annual_prepayment_inr: float = 0.0
 
 
 @dataclass

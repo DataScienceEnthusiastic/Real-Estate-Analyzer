@@ -133,6 +133,7 @@ def build_amortization_schedule(
     holding_period_years: int,
     under_construction: bool = False,
     uc_months: int = 0,
+    annual_prepayment_inr: float = 0.0,
 ) -> Tuple[list[dict[str, float]], list[dict[str, float]], float, float, float]:
     """
     Builds exact month-by-month loan amortization schedule and aggregates by year.
@@ -162,6 +163,7 @@ def build_amortization_schedule(
     current_balance = loan_amount
 
     # Month-by-month simulation
+    post_possession_month = 0
     for m in range(1, total_months + 1):
         if under_construction and m <= uc_months:
             # Pre-EMI phase: interest only on drawn funds, no principal reduction
@@ -169,6 +171,7 @@ def build_amortization_schedule(
             principal_paid = 0.0
             emi_paid = pre_emi_interest
         else:
+            post_possession_month += 1
             if current_balance <= 0.0:
                 interest_paid = 0.0
                 principal_paid = 0.0
@@ -185,6 +188,13 @@ def build_amortization_schedule(
                     principal_paid = regular_emi - interest_paid
                     current_balance = max(0.0, current_balance - principal_paid)
                     emi_paid = regular_emi
+
+                # Optional annual lump-sum prepayment at year-end of each loan year
+                if annual_prepayment_inr > 0.0 and (post_possession_month % 12 == 0) and current_balance > 0.0:
+                    extra_prepay = min(current_balance, float(annual_prepayment_inr))
+                    principal_paid += extra_prepay
+                    emi_paid += extra_prepay
+                    current_balance = max(0.0, current_balance - extra_prepay)
 
         monthly_schedule.append({
             "month": m,
@@ -274,6 +284,7 @@ def compute_loan_breakdown(
         holding_period_years=financing_input.holding_period_years,
         under_construction=is_uc,
         uc_months=uc_months,
+        annual_prepayment_inr=max(0.0, float(getattr(financing_input, "annual_prepayment_inr", 0.0))),
     )
 
     return LoanBreakdown(
@@ -909,6 +920,7 @@ def run_full_underwriting_matrix(
         loan_origination_and_motd_pct=financing_input.loan_origination_and_motd_pct,
         mean_revert_appreciation_after_yr5=financing_input.mean_revert_appreciation_after_yr5,
         long_term_appreciation_anchor_pct=financing_input.long_term_appreciation_anchor_pct,
+        annual_prepayment_inr=getattr(financing_input, "annual_prepayment_inr", 0.0),
     )
     early_exit_res = run_scenario_underwriting(
         property_input=property_input,
@@ -961,10 +973,12 @@ def buy_vs_rent(
     macro: dict[str, float],
     base_res: Optional[UnderwritingResult] = None,
     invest_return_pct: Optional[float] = None,
+    renter_move_friction_months: float = 0.0,
 ) -> dict[str, Any]:
     """
     Compares buying the property vs. keeping renting and investing the saved down payment
     plus yearly cash-flow difference into a diversified portfolio (default: Nifty 50 CAGR).
+    Optionally includes periodic tenancy brokerage/relocation friction every 3 years for self-use.
     Returns year-by-year net worth series for both strategies and ending wealth summary.
     """
     if base_res is None:
@@ -1003,14 +1017,20 @@ def buy_vs_rent(
     rent_schedule_annual: list[float] = []
 
     for idx, cf in enumerate(base_res.annual_cash_flows, start=1):
-        annual_rent_t = property_input.monthly_rent_inr * 12.0 * (
-            (1.0 + financing_input.annual_rent_escalation_pct) ** (idx - 1)
-        )
+        esc_mult = (1.0 + financing_input.annual_rent_escalation_pct) ** (idx - 1)
+        annual_rent_t = property_input.monthly_rent_inr * 12.0 * esc_mult
         rent_schedule_annual.append(annual_rent_t)
+
+        # Optional relocation/renewal brokerage every 3 years for self-use renters
+        relocation_cost = (
+            property_input.monthly_rent_inr * esc_mult * renter_move_friction_months
+            if (renter_move_friction_months > 0.0 and property_input.use_case == "self_use" and idx % 3 == 0)
+            else 0.0
+        )
 
         # Positive annual_savings means buyer had to top up cash out of pocket,
         # which the renter saves and adds to the investment portfolio.
-        annual_savings = -cf.net_cash_flow
+        annual_savings = (-cf.net_cash_flow) - relocation_cost
         pre_wd = rent_corpus * (1.0 + r_gross)
         if annual_savings >= 0.0:
             rent_corpus = max(0.0, pre_wd + annual_savings)
