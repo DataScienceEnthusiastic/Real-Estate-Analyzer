@@ -19,7 +19,11 @@ from src.advanced_analysis import (
     compute_probability_weighted,
     compute_return_decomposition,
 )
+from src.assumptions import AssumptionRegistry, load_default_assumption_registry
+from src.audit.report import RunMetadata, build_run_metadata
+from src.audit.trace import TraceCollector
 from src.charts import format_inr
+from src.data_quality import DataQualityReport, assess_locality_data_confidence
 from src.models import (
     FinancingInput,
     InvestorProfile,
@@ -27,6 +31,27 @@ from src.models import (
     PropertyInput,
     ScenarioMatrixResult,
 )
+
+
+def _collect_export_warnings(
+    reg: AssumptionRegistry,
+    base_res: Any,
+    dq: DataQualityReport,
+    extra_warnings: Optional[list[str]],
+) -> list[str]:
+    items: list[str] = []
+    items.extend(dq.warnings)
+    for w in getattr(base_res, "tax_warnings", []) or []:
+        if w not in items:
+            items.append(w)
+    low_conf = reg.low_confidence_items()
+    if low_conf:
+        low_keys = ", ".join(a.key for a in low_conf)
+        items.append(f"Low-confidence assumptions used ({len(low_conf)}): {low_keys}.")
+    for w in extra_warnings or []:
+        if w not in items:
+            items.append(w)
+    return items
 
 
 def generate_full_dashboard_csv(
@@ -39,11 +64,22 @@ def generate_full_dashboard_csv(
     unit_row: Any,
     zone_row: Any,
     macro: dict[str, float],
+    assumptions: Optional[AssumptionRegistry] = None,
+    trace: Optional[TraceCollector] = None,
+    run_metadata: Optional[RunMetadata] = None,
+    data_confidence: Optional[DataQualityReport] = None,
+    warnings_list: Optional[list[str]] = None,
 ) -> str:
     """
     Compiles all dashboard tabs, calculations, cash-flow schedules, scenarios,
-    stress tests, chart data trajectories, and inputs into a single structured CSV string.
+    stress tests, assumptions snapshot, data confidence, and calculation trace into a structured CSV string.
     """
+    reg = assumptions if assumptions is not None else load_default_assumption_registry()
+    meta = run_metadata if run_metadata is not None else build_run_metadata(
+        tax_rule_set_name=str(reg.get_value("tax_rule_set_name")),
+    )
+    dq = data_confidence if data_confidence is not None else assess_locality_data_confidence()
+
     output = io.StringIO()
     writer = csv.writer(output, lineterminator="\n")
 
@@ -64,6 +100,9 @@ def generate_full_dashboard_csv(
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     writer.writerow(["PUNE RESIDENTIAL REAL ESTATE FINANCIAL UNDERWRITING REPORT (COMPLETE MODEL AUDIT)"])
     writer.writerow(["Generated Timestamp", now_str])
+    writer.writerow(["Run ID", meta.run_id, "Engine Version", meta.engine_version])
+    writer.writerow(["Tax Rule Set", f"{meta.tax_rule_set_name} ({reg.get_value('tax_rule_set_financial_year')})", "Market Snapshot", meta.market_data_snapshot_name])
+    writer.writerow(["Market Data Confidence", f"{dq.confidence_label.title()} ({dq.confidence_score:.0f}/100)", "Reason", dq.reason])
     writer.writerow(["Locality", property_obj.locality_name, "Pincode", property_obj.pincode])
     writer.writerow(["Zone", property_obj.pune_zone, "Jurisdiction", property_obj.jurisdiction])
     writer.writerow(["Configuration", property_obj.bhk.replace("_", " "), "Property Status", property_obj.property_status])
@@ -163,7 +202,7 @@ def generate_full_dashboard_csv(
         "Year", "Gross Annual Rent", "Vacancy Loss", "Effective Gross Income (EGI)",
         "Operating Expenses (Opex)", "Net Operating Income (NOI)", "Annual Debt Service (EMI)",
         "Interest Paid", "Principal Repaid", "Net Annual Value (NAV)", "Std Deduction (30%)",
-        "Net HP Income", "Tax Impact", "Net Cash Flow", "Closing Loan Balance", "Net Equity"
+        "Net HP Income", "Estimated Tax Impact", "Net Cash Flow", "Closing Loan Balance", "Net Equity"
     ])
     for row in base_res.annual_cash_flows:
         writer.writerow([
@@ -201,7 +240,12 @@ def generate_full_dashboard_csv(
     b_irr = f"{matrix.best.equity_irr_pct:.2f}%" if matrix.best.equity_irr_pct is not None else "N/A"
     base_irr = f"{matrix.base.equity_irr_pct:.2f}%" if matrix.base.equity_irr_pct is not None else "N/A"
     w_irr = f"{matrix.worst.equity_irr_pct:.2f}%" if matrix.worst.equity_irr_pct is not None else "N/A"
-    writer.writerow(["Equity IRR (Annualized)", b_irr, base_irr, w_irr])
+    writer.writerow(["Annual IRR", b_irr, base_irr, w_irr])
+    b_xirr = f"{matrix.best.equity_xirr_pct:.2f}%" if getattr(matrix.best, "equity_xirr_pct", None) is not None else "N/A"
+    base_xirr = f"{matrix.base.equity_xirr_pct:.2f}%" if getattr(matrix.base, "equity_xirr_pct", None) is not None else "N/A"
+    w_xirr = f"{matrix.worst.equity_xirr_pct:.2f}%" if getattr(matrix.worst, "equity_xirr_pct", None) is not None else "N/A"
+    writer.writerow(["Dated XIRR (Monthly Schedule)", b_xirr, base_xirr, w_xirr])
+    writer.writerow(["Estimated Capital Gains Tax Impact at Exit", f"{matrix.best.exit.cg_tax_inr:,.0f}", f"{matrix.base.exit.cg_tax_inr:,.0f}", f"{matrix.worst.exit.cg_tax_inr:,.0f}"])
     writer.writerow(["Net Terminal Exit Proceeds", f"{matrix.best.exit.net_exit_proceeds:,.0f}", f"{matrix.base.exit.net_exit_proceeds:,.0f}", f"{matrix.worst.exit.net_exit_proceeds:,.0f}"])
     writer.writerow(["Net Present Value (NPV @ FD Rate)", f"{matrix.best.npv_inr:,.0f}", f"{matrix.base.npv_inr:,.0f}", f"{matrix.worst.npv_inr:,.0f}"])
 
@@ -271,8 +315,36 @@ def generate_full_dashboard_csv(
     net_w = decomp.get("net_wealth_created", base_res.exit.net_exit_proceeds - total_cap)
     writer.writerow(["Return Decomposition: Total Capital Invested", f"{total_cap:,.0f}", "INR", "Initial down payment + cumulative operating cash top-ups"])
     writer.writerow(["Return Decomposition: Cumulative NOI", f"{net_noi:,.0f}", "INR", "Cumulative net operational rental income received"])
-    writer.writerow(["Return Decomposition: Post-Tax Capital Gain", f"{net_cg:,.0f}", "INR", "Net capital gain after 12.5% LTCG tax upon exit"])
+    writer.writerow(["Return Decomposition: Post-Tax Capital Gain", f"{net_cg:,.0f}", "INR", "Net capital gain after estimated LTCG tax upon exit"])
     writer.writerow(["Return Decomposition: Net Wealth Created", f"{net_w:,.0f}", "INR", "Exact additive reconciliation (Post-Tax Gain + NOI - Loan Interest - Operating Tax)"])
+
+    # ---------------------------------------------------------
+    # 11. ASSUMPTION SNAPSHOT
+    # ---------------------------------------------------------
+    write_section_header("SECTION 11: ASSUMPTION SNAPSHOT")
+    writer.writerow(["Key", "Value", "Unit", "Category", "Geography", "Source Name", "Confidence", "Notes"])
+    for key in sorted(reg.assumptions.keys()):
+        a = reg.assumptions[key]
+        val_repr = f"{len(a.value)} tranches" if isinstance(a.value, list) else str(a.value)
+        writer.writerow([a.key, val_repr, a.unit, a.category, a.geography or "", a.source_name, a.confidence, a.notes])
+
+    # ---------------------------------------------------------
+    # 12. CALCULATION TRACE
+    # ---------------------------------------------------------
+    write_section_header("SECTION 12: CALCULATION TRACE")
+    writer.writerow(["Output", "Formula", "Inputs", "Assumptions", "Result", "Warnings"])
+    if trace is not None and trace.traces:
+        for row_t in trace.to_records():
+            writer.writerow([row_t["Output"], row_t["Formula"], row_t["Inputs"], row_t["Assumptions"], row_t["Result"], row_t["Warnings"]])
+    else:
+        writer.writerow(["Trace", "Run with TraceCollector attached to capture full step-by-step formula trace", "", "", "", ""])
+
+    # ---------------------------------------------------------
+    # 13. WARNINGS AND LIMITATIONS
+    # ---------------------------------------------------------
+    write_section_header("SECTION 13: WARNINGS AND LIMITATIONS")
+    for idx_w, warn_msg in enumerate(_collect_export_warnings(reg, base_res, dq, warnings_list), start=1):
+        writer.writerow([f"Warning {idx_w}", warn_msg])
 
     return output.getvalue()
 
@@ -284,17 +356,32 @@ def generate_full_dashboard_excel(
     matrix: ScenarioMatrixResult,
     verdict: MasterVerdict,
     buy_vs_rent_res: Optional[dict[str, Any]] = None,
+    assumptions: Optional[AssumptionRegistry] = None,
+    trace: Optional[TraceCollector] = None,
+    run_metadata: Optional[RunMetadata] = None,
+    data_confidence: Optional[DataQualityReport] = None,
+    warnings_list: Optional[list[str]] = None,
 ) -> bytes:
     """
     Exports the full underwriting model into a multi-sheet Excel (.xlsx) workbook
     using pandas.ExcelWriter and openpyxl.
     """
+    reg = assumptions if assumptions is not None else load_default_assumption_registry()
+    meta = run_metadata if run_metadata is not None else build_run_metadata(
+        tax_rule_set_name=str(reg.get_value("tax_rule_set_name")),
+    )
+    dq = data_confidence if data_confidence is not None else assess_locality_data_confidence()
+
     base_res = matrix.base
     acq = base_res.acquisition
     loan = base_res.loan
     exit_val = base_res.exit
 
     summary_rows = [
+        ("Run ID", meta.run_id),
+        ("Engine Version", meta.engine_version),
+        ("Tax Rule Set", f"{meta.tax_rule_set_name} ({reg.get_value('tax_rule_set_financial_year')})"),
+        ("Market Data Confidence", f"{dq.confidence_label.title()} ({dq.confidence_score:.0f}/100) — {dq.reason}"),
         ("Locality", property_obj.locality_name),
         ("Pincode", property_obj.pincode),
         ("Zone / Govt", f"{property_obj.pune_zone} / {property_obj.jurisdiction}"),
@@ -308,7 +395,9 @@ def generate_full_dashboard_excel(
         ("Bank Loan Amount (INR)", round(loan.loan_amount, 0)),
         ("Monthly EMI (INR)", round(loan.monthly_emi, 0)),
         ("Year-1 Net Yield (%)", round(base_res.year_1_net_yield_pct, 2)),
-        ("Annual Return / Equity IRR (%)", round(base_res.equity_irr_pct, 2) if base_res.equity_irr_pct is not None else None),
+        ("Annual IRR (%)", round(base_res.equity_irr_pct, 2) if base_res.equity_irr_pct is not None else None),
+        ("Dated XIRR (%)", round(base_res.equity_xirr_pct, 2) if getattr(base_res, "equity_xirr_pct", None) is not None else None),
+        ("Estimated Capital Gains Tax Impact (INR)", round(exit_val.cg_tax_inr, 0)),
         ("Net Profit / Exit Proceeds (INR)", round(exit_val.net_exit_proceeds, 0)),
         ("Extra Profit vs. Bank FD (INR)", round(base_res.fd_benchmark.net_wealth_advantage_inr, 0)),
         ("Extra Profit vs. Nifty 50 (INR)", round(base_res.nifty_benchmark.net_wealth_advantage_inr, 0)),
@@ -328,7 +417,7 @@ def generate_full_dashboard_excel(
             "Annual EMI (INR)": round(cf.annual_emi, 0),
             "Interest Paid (INR)": round(cf.interest_paid, 0),
             "Principal Repaid (INR)": round(cf.principal_paid, 0),
-            "Income Tax Impact (INR)": round(cf.tax_impact, 0),
+            "Estimated Tax Impact (INR)": round(cf.tax_impact, 0),
             "Net Cash Flow (INR)": round(cf.net_cash_flow, 0),
             "Remaining Loan Balance (INR)": round(cf.remaining_loan_balance, 0),
             "Cash In Hand If Sold (INR)": round(cf.net_realizable_equity, 0),
@@ -339,8 +428,10 @@ def generate_full_dashboard_excel(
     scen_df = pd.DataFrame([
         {
             "Scenario": label,
-            "Annual Return (%)": round(sc.equity_irr_pct, 2) if sc.equity_irr_pct is not None else None,
+            "Annual IRR (%)": round(sc.equity_irr_pct, 2) if sc.equity_irr_pct is not None else None,
+            "Dated XIRR (%)": round(sc.equity_xirr_pct, 2) if getattr(sc, "equity_xirr_pct", None) is not None else None,
             "After-Inflation Return (%)": round(sc.real_equity_irr_pct, 2) if sc.real_equity_irr_pct is not None else None,
+            "Estimated CGT Impact (INR)": round(sc.exit.cg_tax_inr, 0),
             "Final Cash In Hand (INR)": round(sc.exit.net_exit_proceeds, 0),
             "Year-1 Net Cash Flow (INR)": round(sc.annual_cash_flows[0].net_cash_flow, 0),
             "Extra Value Today vs FD (INR)": round(sc.npv_inr, 0),
@@ -349,18 +440,28 @@ def generate_full_dashboard_excel(
     ])
 
     assumptions_df = pd.DataFrame([
-        ("Monthly Take-Home Salary (INR)", investor_obj.net_monthly_income_inr),
-        ("Monthly Living Expenses (INR)", investor_obj.monthly_living_expenses_inr),
-        ("Available Liquid Savings (INR)", investor_obj.total_liquid_savings_inr),
-        ("Tax Slab (%)", investor_obj.marginal_tax_slab_pct * 100.0),
-        ("Tax Regime", investor_obj.tax_regime),
-        ("Loan % of Price (LTV %)", financing_obj.desired_ltv_pct * 100.0),
-        ("Loan Interest Rate (%)", financing_obj.home_loan_interest_rate_pct * 100.0),
-        ("Loan Tenure (Years)", financing_obj.loan_tenure_years),
-        ("Holding Period (Years)", financing_obj.holding_period_years),
-        ("Expected Yearly Price Growth (%)", property_obj.appreciation_rate * 100.0),
-        ("Expected Yearly Rent Increase (%)", financing_obj.annual_rent_escalation_pct * 100.0),
-    ], columns=["Parameter", "Value"])
+        {
+            "Key": a.key,
+            "Value": f"{len(a.value)} tranches" if isinstance(a.value, list) else str(a.value),
+            "Unit": a.unit,
+            "Category": a.category,
+            "Geography": a.geography or "",
+            "Source": a.source_name,
+            "Confidence": a.confidence,
+            "Notes": a.notes,
+        }
+        for _, a in sorted(reg.assumptions.items())
+    ])
+
+    trace_df = pd.DataFrame(
+        trace.to_records() if (trace is not None and trace.traces) else [
+            {"Output": "Trace", "Formula": "Pass TraceCollector for full trace records", "Inputs": "", "Assumptions": "", "Result": "", "Warnings": ""}
+        ]
+    )
+
+    warnings_df = pd.DataFrame(
+        [{"Severity": "Advisory", "Message": msg} for msg in _collect_export_warnings(reg, base_res, dq, warnings_list)]
+    )
 
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
@@ -374,6 +475,8 @@ def generate_full_dashboard_excel(
                 "Keep Renting & Invest (INR)": [round(v, 0) for v in buy_vs_rent_res["rent_invest_trajectory"]],
             })
             bvr_df.to_excel(writer, sheet_name="Buy vs Rent", index=False)
-        assumptions_df.to_excel(writer, sheet_name="Assumptions", index=False)
+        assumptions_df.to_excel(writer, sheet_name="Assumptions Snapshot", index=False)
+        trace_df.to_excel(writer, sheet_name="Calculation Trace", index=False)
+        warnings_df.to_excel(writer, sheet_name="Warnings & Data Quality", index=False)
 
     return buf.getvalue()

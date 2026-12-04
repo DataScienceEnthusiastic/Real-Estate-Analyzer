@@ -21,7 +21,12 @@ from src.engine.operations import (
     estimate_annual_property_tax,
     estimate_monthly_maintenance,
 )
-from src.engine.returns import calculate_equity_irr, calculate_npv
+from src.engine.cashflow_ledger import (
+    CashFlowEvent,
+    CashFlowLedger,
+    build_underwriting_cashflow_ledger,
+)
+from src.engine.returns import calculate_equity_irr, calculate_npv, calculate_xirr
 from src.engine.tax import _investor_tax_multiplier, compute_tax_multiplier
 from src.engine.underwriting import (
     buy_vs_rent,
@@ -30,16 +35,20 @@ from src.engine.underwriting import (
 )
 
 __all__ = [
+    "CashFlowEvent",
+    "CashFlowLedger",
     "DisbursementTranche",
     "_cumulative_appreciation_factor",
     "_investor_tax_multiplier",
     "build_amortization_schedule",
+    "build_underwriting_cashflow_ledger",
     "buy_vs_rent",
     "calculate_equity_irr",
     "calculate_monthly_emi",
     "calculate_monthly_pre_emi_schedule",
     "calculate_npv",
     "calculate_pre_emi_interest",
+    "calculate_xirr",
     "compute_acquisition_costs",
     "compute_exit_valuation",
     "compute_liquid_benchmarks",

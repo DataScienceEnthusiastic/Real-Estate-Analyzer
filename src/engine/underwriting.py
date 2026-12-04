@@ -7,11 +7,19 @@ from src.audit.trace import TraceCollector
 from src.engine._shared import get_registry
 from src.engine.acquisition import compute_acquisition_costs
 from src.engine.benchmarks import compute_liquid_benchmarks
+from src.engine.cashflow_ledger import (
+    CashFlowLedger,
+    build_underwriting_cashflow_ledger,
+)
 from src.engine.debt import calculate_monthly_emi, compute_loan_breakdown
 from src.engine.exit import compute_exit_valuation
 from src.engine.operations import compute_operating_cash_flows
-from src.engine.returns import calculate_equity_irr, calculate_npv
-from src.engine.tax import compute_tax_multiplier
+from src.engine.returns import calculate_equity_irr, calculate_npv, calculate_xirr
+from src.engine.tax import (
+    collect_tax_warnings,
+    compute_tax_multiplier,
+    get_tax_rule_metadata,
+)
 from src.models import (
     FinancingInput,
     InvestorProfile,
@@ -66,6 +74,20 @@ def run_scenario_underwriting(
     cf_vector[-1] += exit_val.net_exit_proceeds
 
     equity_irr = calculate_equity_irr(cf_vector)
+    ledger: CashFlowLedger = build_underwriting_cashflow_ledger(
+        loan=loan,
+        annual_cash_flows=annual_cfs,
+        exit_valuation=exit_val,
+        holding_period_years=financing_input.holding_period_years,
+    )
+    equity_xirr = calculate_xirr(ledger.events)
+    tax_warnings = collect_tax_warnings(
+        investor=investor,
+        holding_period_years=financing_input.holding_period_years,
+        use_case=property_input.use_case,
+        assumptions=reg,
+    )
+    tax_meta = get_tax_rule_metadata(assumptions=reg)
 
     real_equity_irr = None
     if equity_irr is not None and (1.0 + financing_input.cpi_inflation_pct) > 0:
@@ -83,6 +105,13 @@ def run_scenario_underwriting(
             formula="brentq root r where sum(cf_t / (1 + r)^t) = 0 over annual cash flow vector",
             inputs={"holding_period_years": financing_input.holding_period_years, "cf_year0": cf_vector[0], "cf_terminal": cf_vector[-1]},
             result=equity_irr,
+        )
+        trace.add(
+            output_name="equity_xirr_pct",
+            formula="brentq root r where sum(cf_i / (1 + r)^((d_i - d_0)/365)) = 0 over dated cash flow ledger",
+            inputs={"event_count": len(ledger.events), "ledger_total_inr": ledger.total()},
+            result=equity_xirr,
+            warnings=["XIRR uses dated cash flows and may differ from annual IRR."],
         )
         trace.add(
             output_name="npv_inr",
@@ -139,6 +168,10 @@ def run_scenario_underwriting(
         scenario_vacancy_months=scenario_vacancy_months,
         scenario_exit_discount_pct=scenario_exit_discount_pct,
         scenario_uc_delay_months=scenario_uc_delay_months,
+        equity_xirr_pct=equity_xirr,
+        cash_flow_ledger=ledger,
+        tax_warnings=tax_warnings,
+        tax_rule_metadata=tax_meta,
     )
 
 

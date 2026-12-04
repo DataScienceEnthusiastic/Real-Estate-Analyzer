@@ -182,6 +182,10 @@ class UnderwritingResult:
     scenario_vacancy_months: float = 0.0
     scenario_exit_discount_pct: float = 0.0
     scenario_uc_delay_months: int = 0
+    equity_xirr_pct: Optional[float] = None
+    cash_flow_ledger: Optional[Any] = None
+    tax_warnings: list[str] = field(default_factory=list)
+    tax_rule_metadata: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass

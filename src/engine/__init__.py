@@ -1,5 +1,11 @@
 from src.engine.acquisition import compute_acquisition_costs
 from src.engine.benchmarks import compute_liquid_benchmarks
+from src.engine.cashflow_ledger import (
+    CashFlowCategory,
+    CashFlowEvent,
+    CashFlowLedger,
+    build_underwriting_cashflow_ledger,
+)
 from src.engine.debt import (
     build_amortization_schedule,
     calculate_monthly_emi,
@@ -19,7 +25,7 @@ from src.engine.operations import (
     estimate_annual_property_tax,
     estimate_monthly_maintenance,
 )
-from src.engine.returns import calculate_equity_irr, calculate_npv
+from src.engine.returns import calculate_equity_irr, calculate_npv, calculate_xirr
 from src.engine.tax import (
     TaxEstimateResult,
     _investor_tax_multiplier,
@@ -37,11 +43,15 @@ from src.engine.underwriting import (
 )
 
 __all__ = [
+    "CashFlowCategory",
+    "CashFlowEvent",
+    "CashFlowLedger",
     "DisbursementTranche",
     "TaxEstimateResult",
     "_cumulative_appreciation_factor",
     "_investor_tax_multiplier",
     "build_amortization_schedule",
+    "build_underwriting_cashflow_ledger",
     "buy_vs_rent",
     "calculate_capital_gains_tax",
     "calculate_equity_irr",
@@ -51,6 +61,7 @@ __all__ = [
     "calculate_npv",
     "calculate_pre_emi_interest",
     "calculate_tds_requirement",
+    "calculate_xirr",
     "collect_tax_warnings",
     "compute_acquisition_costs",
     "compute_exit_valuation",

@@ -37,6 +37,9 @@ from src.advanced_analysis import (
     compute_sensitivity_grid,
     compute_tornado_data,
 )
+from src.assumptions import AssumptionRegistry, load_default_assumption_registry
+from src.audit.report import RunMetadata, build_run_metadata
+from src.audit.trace import TraceCollector
 from src.charts import (
     create_acquisition_waterfall_chart,
     create_amortization_chart,
@@ -50,6 +53,7 @@ from src.charts import (
     prepare_fig_for_pdf,
 )
 from src.data_loader import get_merged_dataset
+from src.data_quality import DataQualityReport, assess_locality_data_confidence
 from src.pdf_charts_fallback import (
     render_amortization_png,
     render_cash_flow_png,
@@ -146,8 +150,18 @@ def generate_underwriting_pdf(
     macro: dict[str, float],
     all_zone_recommendations: Optional[list[LocalityRecommendation]] = None,
     buy_vs_rent_res: Optional[dict[str, Any]] = None,
+    assumptions: Optional[AssumptionRegistry] = None,
+    trace: Optional[TraceCollector] = None,
+    run_metadata: Optional[RunMetadata] = None,
+    data_confidence: Optional[DataQualityReport] = None,
+    warnings_list: Optional[list[str]] = None,
 ) -> bytes:
     """Generates a complete, multi-page institutional PDF underwriting memorandum with embedded charts."""
+    reg = assumptions if assumptions is not None else load_default_assumption_registry()
+    meta = run_metadata if run_metadata is not None else build_run_metadata(
+        tax_rule_set_name=str(reg.get_value("tax_rule_set_name")),
+    )
+    dq = data_confidence if data_confidence is not None else assess_locality_data_confidence()
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf,
@@ -1190,6 +1204,67 @@ def generate_underwriting_pdf(
             ])
         )
         story.append(KeepTogether([t_bvr, Spacer(1, 6)]))
+
+    # Section 9C: Audit Metadata, Data Confidence, Calculation Trace & Model Warnings
+    story.append(Spacer(1, 8))
+    story.append(Paragraph("9C. Audit Trail, Data Confidence, Tax Estimate & Calculation Trace", style_sec_heading_sm))
+    xirr_str = f"{base_res.equity_xirr_pct:.2f}%" if getattr(base_res, "equity_xirr_pct", None) is not None else "N/A"
+    irr_str = f"{base_res.equity_irr_pct:.2f}%" if base_res.equity_irr_pct is not None else "N/A"
+    audit_rows = [
+        [Paragraph("<b>Audit Field</b>", style_table_header), Paragraph("<b>Value / Summary</b>", style_table_header)],
+        [Paragraph("Run ID / Engine Version", style_table_cell), Paragraph(f"{meta.run_id} (Engine v{meta.engine_version})", style_table_cell)],
+        [Paragraph("Tax Rule Set (Estimate Basis)", style_table_cell), Paragraph(f"{meta.tax_rule_set_name} ({reg.get_value('tax_rule_set_financial_year')})", style_table_cell)],
+        [Paragraph("Annual IRR vs. Dated XIRR", style_table_cell), Paragraph(f"Annual IRR: {irr_str} | Dated XIRR: {xirr_str} (XIRR uses dated monthly/exit cash flows)", style_table_cell)],
+        [Paragraph("Market Data Confidence", style_table_cell), Paragraph(f"{dq.confidence_label.title()} ({dq.confidence_score:.0f}/100) — {dq.reason}", style_table_cell)],
+        [Paragraph("Low-Confidence Assumptions", style_table_cell), Paragraph(", ".join(a.key for a in reg.low_confidence_items()) or "None", style_table_cell)],
+    ]
+    t_audit = Table(audit_rows, colWidths=[150, 373])
+    t_audit.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), c_slate_dark),
+            ("GRID", (0, 0), (-1, -1), 0.5, c_border),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, c_slate_light]),
+            ("PADDING", (0, 0), (-1, -1), 3.5),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ])
+    )
+    story.append(KeepTogether([t_audit, Spacer(1, 6)]))
+
+    if trace is not None and trace.traces:
+        story.append(Paragraph("<b>Calculation Trace Summary (Selected Outputs)</b>", style_sec_heading_sm))
+        trace_rows = [[
+            Paragraph("<b>Output</b>", style_table_header),
+            Paragraph("<b>Formula</b>", style_table_header),
+            Paragraph("<b>Result</b>", style_table_header),
+        ]]
+        for t_rec in trace.traces[:18]:
+            res_str = f"{t_rec.result:,.2f}" if isinstance(t_rec.result, float) else str(t_rec.result)
+            trace_rows.append([
+                Paragraph(str(t_rec.output_name), style_table_cell),
+                Paragraph(str(t_rec.formula), style_table_cell),
+                Paragraph(res_str, style_table_cell_right),
+            ])
+        t_tr = Table(trace_rows, colWidths=[140, 273, 110])
+        t_tr.setStyle(
+            TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), c_slate_dark),
+                ("GRID", (0, 0), (-1, -1), 0.5, c_border),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, c_slate_light]),
+                ("PADDING", (0, 0), (-1, -1), 3.0),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ])
+        )
+        story.append(t_tr)
+        story.append(Spacer(1, 6))
+
+    combined_warnings = list(dq.warnings)
+    for tw in (getattr(base_res, "tax_warnings", []) or []) + (warnings_list or []):
+        if tw not in combined_warnings:
+            combined_warnings.append(tw)
+    if combined_warnings:
+        warn_html = "<br/>".join(f"- {w.replace('₹', 'INR ')}" for w in combined_warnings[:10])
+        story.append(Paragraph(f"<b>Warnings & Model Limitations (Estimated Tax / Market Proxy Notice):</b><br/>{warn_html}", style_table_cell))
+        story.append(Spacer(1, 6))
 
     # =========================================================================
     # SECTION 10 (CONDITIONAL): ALL-ZONES TOP 3 LOCALITY RECOMMENDER REPORT

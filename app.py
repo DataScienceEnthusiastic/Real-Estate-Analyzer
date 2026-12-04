@@ -47,7 +47,11 @@ from src.advanced_analysis import (
     compute_tornado_data,
     solve_max_go_price,
 )
+from src.assumptions import load_default_assumption_registry, load_underwriting_profile
+from src.audit import TraceCollector, build_run_metadata
+from src.data_quality import assess_locality_data_confidence
 from src.decision_gates import evaluate_master_verdict
+from src.engine.operations import estimate_annual_property_tax, estimate_monthly_maintenance
 from src.explainer import (
     render_tab1_explainer,
     render_tab2_explainer,
@@ -63,6 +67,7 @@ from src.finance_engine import (
 )
 from src.pdf_generator import generate_underwriting_pdf
 from src.recommender import rank_top_localities
+from src.validation import has_blocking_errors, validate_all
 from src.methodology import (
     FINANCIAL_GLOSSARY,
     build_verdict_narrative,
@@ -456,7 +461,24 @@ def get_cached_max_go_price(property_input: PropertyInput, financing_input: Fina
 
 
 @st.cache_data(show_spinner=False)
-def get_cached_pdf_bytes(property_obj, financing_obj, investor_obj, matrix, verdict, loc_row, unit_row, zone_row, macro, all_ranked, bvr_res):
+def get_cached_pdf_bytes(
+    property_obj,
+    financing_obj,
+    investor_obj,
+    matrix,
+    verdict,
+    loc_row,
+    unit_row,
+    zone_row,
+    macro,
+    all_ranked,
+    bvr_res,
+    _assumptions=None,
+    _trace=None,
+    _run_metadata=None,
+    _data_confidence=None,
+    _warnings_list=None,
+):
     return generate_underwriting_pdf(
         property_obj=property_obj,
         financing_obj=financing_obj,
@@ -469,11 +491,28 @@ def get_cached_pdf_bytes(property_obj, financing_obj, investor_obj, matrix, verd
         macro=macro,
         all_zone_recommendations=all_ranked,
         buy_vs_rent_res=bvr_res,
+        assumptions=_assumptions,
+        trace=_trace,
+        run_metadata=_run_metadata,
+        data_confidence=_data_confidence,
+        warnings_list=_warnings_list,
     )
 
 
 @st.cache_data(show_spinner=False)
-def get_cached_excel_bytes(property_obj, financing_obj, investor_obj, matrix, verdict, bvr_res):
+def get_cached_excel_bytes(
+    property_obj,
+    financing_obj,
+    investor_obj,
+    matrix,
+    verdict,
+    bvr_res,
+    _assumptions=None,
+    _trace=None,
+    _run_metadata=None,
+    _data_confidence=None,
+    _warnings_list=None,
+):
     return generate_full_dashboard_excel(
         property_obj=property_obj,
         financing_obj=financing_obj,
@@ -481,9 +520,16 @@ def get_cached_excel_bytes(property_obj, financing_obj, investor_obj, matrix, ve
         matrix=matrix,
         verdict=verdict,
         buy_vs_rent_res=bvr_res,
+        assumptions=_assumptions,
+        trace=_trace,
+        run_metadata=_run_metadata,
+        data_confidence=_data_confidence,
+        warnings_list=_warnings_list,
     )
 
 
+assumptions_reg = load_default_assumption_registry()
+underwriting_profile_cfg = load_underwriting_profile("moderate")
 macro = get_cached_macro()
 merged_df = get_cached_merged()
 zones = get_cached_zones()
@@ -625,14 +671,20 @@ with st.sidebar:
 
     def _default_ptax_for(prop_def) -> float:
         rr_val = prop_def.carpet_area_sqft * prop_def.rr_rate_primary_sqft
-        return float(round((rr_val if rr_val > 0 else prop_def.agreement_value_inr) * 0.0025))
+        return estimate_annual_property_tax(
+            rr_val if rr_val > 0 else prop_def.agreement_value_inr,
+            assumptions=assumptions_reg,
+        )
 
     def _sync_benchmarks_to_state(prop_def) -> None:
         st.session_state["override_agreement"] = float(prop_def.agreement_value_inr)
         st.session_state["override_carpet"] = float(prop_def.carpet_area_sqft)
         st.session_state["override_rent"] = float(prop_def.monthly_rent_inr)
         st.session_state["override_appreciation"] = float(prop_def.appreciation_rate * 100.0)
-        st.session_state["override_maint"] = float(round(prop_def.expected_sba_sqft * 4.0))
+        st.session_state["override_maint"] = estimate_monthly_maintenance(
+            prop_def.expected_sba_sqft,
+            assumptions=assumptions_reg,
+        )
         st.session_state["override_ptax"] = _default_ptax_for(prop_def)
 
     # Refresh overrides whenever the user switches locality/pincode or BHK tier
@@ -850,6 +902,13 @@ with st.sidebar:
             help="Optional yearly lump-sum paid straight toward loan principal to finish your loan early and cut interest.",
         )
 
+        underwriting_profile_choice = st.selectbox(
+            "Underwriting Rule Profile",
+            ["Moderate (Default Baseline)"],
+            index=0,
+            help="Conservative and Aggressive profiles are omitted until calibrated against empirical credit policy.",
+        )
+
         rent_escalation = st.number_input(
             "Yearly Rent Increase (%)",
             min_value=0.0,
@@ -979,7 +1038,7 @@ financing_obj = FinancingInput(
     capex_and_turnover_reserve_pct=capex_reserve_pct,
     loan_origination_and_motd_pct=loan_motd_pct,
     mean_revert_appreciation_after_yr5=mean_revert_appr,
-    long_term_appreciation_anchor_pct=0.065,
+    long_term_appreciation_anchor_pct=float(assumptions_reg.get_value("long_term_appreciation_anchor_pct")),
     annual_prepayment_inr=annual_prepayment_inr,
 )
 
@@ -1017,10 +1076,51 @@ _share_qp = {
 if any(st.query_params.get(k) != v for k, v in _share_qp.items()):
     st.query_params.update(_share_qp)
 
-# Run full matrix across 3 scenarios and stress modules
-matrix = run_full_underwriting_matrix(property_obj, financing_obj, investor_obj, macro)
-verdict = evaluate_master_verdict(investor_obj, property_obj, financing_obj, matrix)
+# Validate inputs before running calculation engine
+validation_issues = validate_all(investor_obj, property_obj, financing_obj)
+if has_blocking_errors(validation_issues):
+    st.error("Please fix the input validation error(s) in the sidebar before running calculations:")
+    for err in [i for i in validation_issues if i.severity == "error"]:
+        st.error(f"- **{err.field}**: {err.message}")
+    st.stop()
+
+# Run full matrix across 3 scenarios and stress modules with Calculation Trace
+trace_collector = TraceCollector()
+matrix = run_full_underwriting_matrix(
+    property_obj,
+    financing_obj,
+    investor_obj,
+    macro,
+    assumptions=assumptions_reg,
+    trace=trace_collector,
+)
+verdict = evaluate_master_verdict(
+    investor_obj,
+    property_obj,
+    financing_obj,
+    matrix,
+    underwriting_profile=underwriting_profile_cfg,
+    trace=trace_collector,
+)
 base_res = matrix.base
+run_metadata = build_run_metadata(
+    tax_rule_set_name=str(assumptions_reg.get_value("tax_rule_set_name")),
+)
+data_confidence_report = assess_locality_data_confidence()
+validation_warnings = [i.message for i in validation_issues if i.severity == "warning"]
+all_model_warnings: list[str] = []
+for w_item in (
+    validation_warnings
+    + list(getattr(base_res, "tax_warnings", []) or [])
+    + list(data_confidence_report.warnings)
+):
+    if w_item not in all_model_warnings:
+        all_model_warnings.append(w_item)
+low_conf_keys = [a.key for a in assumptions_reg.low_confidence_items()]
+if low_conf_keys:
+    all_model_warnings.append(
+        f"Low-confidence assumptions used ({len(low_conf_keys)}): {', '.join(low_conf_keys)}."
+    )
 bvr_res = buy_vs_rent(
     property_obj,
     financing_obj,
@@ -1092,6 +1192,11 @@ with col_top_action:
         macro=macro,
         all_ranked=all_ranked,
         bvr_res=bvr_res,
+        _assumptions=assumptions_reg,
+        _trace=trace_collector,
+        _run_metadata=run_metadata,
+        _data_confidence=data_confidence_report,
+        _warnings_list=all_model_warnings,
     )
     excel_report_bytes = get_cached_excel_bytes(
         property_obj=property_obj,
@@ -1100,6 +1205,11 @@ with col_top_action:
         matrix=matrix,
         verdict=verdict,
         bvr_res=bvr_res,
+        _assumptions=assumptions_reg,
+        _trace=trace_collector,
+        _run_metadata=run_metadata,
+        _data_confidence=data_confidence_report,
+        _warnings_list=all_model_warnings,
     )
     dl_col1, dl_col2 = st.columns(2)
     with dl_col1:
@@ -1227,6 +1337,7 @@ if selected_zone_filter == "All Zones" and all_ranked:
 # TOP HERO BANNER, MASTER VERDICT & 10-SECOND BOTTOM-LINE BRIEF
 # ---------------------------------------------------------
 irr_display = f"{base_res.equity_irr_pct:.2f}%" if base_res.equity_irr_pct is not None else "N/A"
+xirr_display = f"{base_res.equity_xirr_pct:.2f}%" if getattr(base_res, "equity_xirr_pct", None) is not None else "N/A"
 real_irr_display = f"{base_res.real_equity_irr_pct:.2f}%" if base_res.real_equity_irr_pct is not None else "N/A"
 dscr_display = f"{base_res.year_1_dscr:.2f}x" if base_res.year_1_dscr is not None else "All-Cash"
 y1_net_rent_mo = base_res.annual_cash_flows[0].noi / 12.0
@@ -1287,6 +1398,7 @@ st.markdown(
                 <span class="badge badge-slate">{defaults.pune_zone} Zone</span>
                 <span class="badge badge-slate">{defaults.jurisdiction}</span>
                 <span class="badge badge-slate">{selected_bhk.replace('_', ' ')}</span>
+                <span class="badge badge-amber" title="{data_confidence_report.reason}">Market Data Confidence: {data_confidence_report.confidence_label.title()}</span>
                 <h1 style="margin: 10px 0 6px 0; font-size: 2.05rem; font-weight: 800; color: #ffffff; letter-spacing: -0.02em;">
                     {sel_loc_name} <span style="font-weight: 400; font-size: 1.35rem; color: #94a3b8;">({use_case.replace('_', ' ').title()})</span>
                 </h1>
@@ -1294,7 +1406,8 @@ st.markdown(
                     Total Cost (incl. Taxes): <b style="color: #ffffff;">{format_inr(base_res.acquisition.all_in_acquisition_cost)}</b> &nbsp;|&nbsp;
                     Upfront Cash Needed: <b style="color: #ffffff;">{format_inr(base_res.loan.required_upfront_cash)}</b> &nbsp;|&nbsp;
                     EMI: <b style="color: #ffffff;">{format_inr(base_res.loan.monthly_emi)}/mo</b> (<b style="color: {'#34d399' if foir_pct <= 40 else ('#fbbf24' if foir_pct <= 50 else '#f87171')}">{foir_pct:.1f}%</b> of income) &nbsp;|&nbsp;
-                    Annual Return: <b style="color: {'#34d399' if (base_res.equity_irr_pct or 0) > 8 else '#ffffff'}">{irr_display}</b> (<span style="color:#94a3b8;">After Inflation:</span> <b style="color:#cbd5e1;">{real_irr_display}</b>) &nbsp;|&nbsp;
+                    Annual IRR: <b style="color: {'#34d399' if (base_res.equity_irr_pct or 0) > 8 else '#ffffff'}">{irr_display}</b> &nbsp;|&nbsp;
+                    XIRR: <b style="color:#cbd5e1;">{xirr_display}</b> (<span style="color:#94a3b8;">After CPI:</span> <b style="color:#cbd5e1;">{real_irr_display}</b>) &nbsp;|&nbsp;
                     <b style="color:#cbd5e1;">{rent_cov_str}</b>
                 </p>
             </div>
@@ -1445,12 +1558,12 @@ with tab1:
         )
 
     with kpi_c6:
-        c6_hint = f"<div class='metric-sub' style='color:#60a5fa; font-size:0.74rem; margin-top:2px;'>profit on the money you put in · extra value vs FD, today: {format_inr(base_res.npv_inr)}</div>" if simple_mode else ""
+        c6_hint = f"<div class='metric-sub' style='color:#60a5fa; font-size:0.74rem; margin-top:2px;'>XIRR uses dated cash flows and may differ from annual IRR</div>" if simple_mode else ""
         st.markdown(
             f"""
             <div class="metric-card">
-                <div class="metric-label">Your Annual Return (IRR)</div>
-                <div class="metric-value" style="color: {'#34d399' if (base_res.equity_irr_pct or 0) > 8 else '#ffffff'};">{irr_display}</div>
+                <div class="metric-label">Annual IRR / Dated XIRR</div>
+                <div class="metric-value" style="color: {'#34d399' if (base_res.equity_irr_pct or 0) > 8 else '#ffffff'};">{irr_display} <span style="font-size:0.88rem; color:#94a3b8;">(XIRR {xirr_display})</span></div>
                 <div class="metric-sub">After CPI: {real_irr_display} · NPV: {format_inr(base_res.npv_inr)}</div>
                 {c6_hint}
             </div>
@@ -1724,7 +1837,7 @@ with tab2:
             "Annual EMI": row.annual_emi,
             "Interest Paid": row.interest_paid,
             "Principal Paid": row.principal_paid,
-            "Tax Impact": row.tax_impact,
+            "Estimated Tax Impact": row.tax_impact,
             "Net Cash Flow": row.net_cash_flow,
             "Closing Loan Balance": row.remaining_loan_balance,
             "Net Equity": row.net_equity,
@@ -2353,6 +2466,45 @@ with tab5:
             """,
             unsafe_allow_html=True,
         )
+
+    # Governance, Transparency & Audit Panels (Phase 12)
+    with st.expander(f"⚠️ Warnings & Data Confidence ({len(all_model_warnings)} notices)", expanded=False):
+        st.info(
+            f"**Market Data Confidence: {data_confidence_report.confidence_label.title()} "
+            f"({data_confidence_report.confidence_score:.0f}/100)** — {data_confidence_report.reason}"
+        )
+        st.caption(
+            f"Run ID: `{run_metadata.run_id}` | Engine: `v{run_metadata.engine_version}` | "
+            f"Tax Rule Basis: `{run_metadata.tax_rule_set_name} ({assumptions_reg.get_value('tax_rule_set_financial_year')})`"
+        )
+        for warn_msg in all_model_warnings:
+            st.warning(warn_msg)
+
+    with st.expander("📐 Assumptions Used (Sources & Confidence Levels)", expanded=False):
+        assump_df = pd.DataFrame([
+            {
+                "Key": a.key,
+                "Value": f"{len(a.value)} tranches" if isinstance(a.value, list) else str(a.value),
+                "Unit": a.unit,
+                "Category": a.category,
+                "Source": a.source_name,
+                "Confidence": a.confidence,
+                "Notes": a.notes,
+            }
+            for _, a in sorted(assumptions_reg.assumptions.items())
+        ])
+        st.dataframe(assump_df, width="stretch", hide_index=True)
+
+    with st.expander("🔍 How this was calculated (Calculation Trace)", expanded=False):
+        trace_records = trace_collector.to_records()
+        if trace_records:
+            trace_df = pd.DataFrame(trace_records)
+            trace_df["Result"] = trace_df["Result"].apply(
+                lambda x: f"{x:,.2f}" if isinstance(x, float) else str(x)
+            )
+            st.dataframe(trace_df, width="stretch", hide_index=True)
+        else:
+            st.info("No calculation trace entries recorded for this run.")
 
     # Methodology glossary collapsible (Pro Analyst Mode only)
     if is_pro_mode:
