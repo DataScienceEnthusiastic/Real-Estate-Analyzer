@@ -11,10 +11,15 @@ from typing import Optional
 import pandas as pd
 
 from src.advanced_analysis import compute_return_decomposition
+from src.assumptions import load_default_assumption_registry
 from src.charts import format_inr
 from src.data_loader import get_property_market_defaults
 from src.decision_gates import evaluate_master_verdict
-from src.finance_engine import run_full_underwriting_matrix
+from src.finance_engine import (
+    estimate_annual_property_tax,
+    estimate_monthly_maintenance,
+    run_full_underwriting_matrix,
+)
 from src.models import (
     FinancingInput,
     InvestorProfile,
@@ -48,6 +53,7 @@ def rank_top_localities(
     """
     candidates: list[LocalityRecommendation] = []
     unique_locs = loc_df[["pincode", "locality_name"]].drop_duplicates()
+    assumptions_reg = load_default_assumption_registry()
 
     for _, row in unique_locs.iterrows():
         pincode = str(row["pincode"]).strip().zfill(6)
@@ -72,10 +78,13 @@ def rank_top_localities(
             expected_possession_months=expected_possession_months,
         )
 
-        # Calibrate per-unit society maintenance and Ready Reckoner municipal tax
-        loc_maint = float(round(prop.expected_sba_sqft * 4.0))
+        # Calibrate per-unit society maintenance and Ready Reckoner municipal tax using registry assumptions
+        loc_maint = estimate_monthly_maintenance(prop.expected_sba_sqft, assumptions=assumptions_reg)
         rr_val = prop.carpet_area_sqft * prop.rr_rate_primary_sqft
-        loc_ptax = float(round((rr_val if rr_val > 0 else prop.agreement_value_inr) * 0.0025))
+        loc_ptax = estimate_annual_property_tax(
+            rr_val if rr_val > 0 else prop.agreement_value_inr,
+            assumptions=assumptions_reg,
+        )
 
         fin = replace(
             financing_template,

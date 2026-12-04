@@ -16,3 +16,13 @@ Observed baseline issues and hidden hardcoded assumptions discovered prior to re
 
 3. **No structured Calculation Trace or Confidence Layer:**
    `src/explainer.py` formats explanations specifically for Streamlit tabs, but engine functions do not return a machine-readable `TraceCollector` alongside numeric results for CSV/Excel/PDF exports.
+
+---
+
+# Intentional Logic Upgrade Log
+
+## Phase 5.1 — Pre-EMI Tranche Disbursement Schedule (`src/engine/pre_emi.py`)
+- **What changed:** Under-construction monthly Pre-EMI previously billed a flat 55% of sanctioned loan every construction month (`26,155.72 INR/mo` in Wakad 2 BHK baseline Case 2). It now computes month-by-month Pre-EMI on cumulatively disbursed tranches from `default_construction_disbursement_schedule` (`10% m0, 15% m6, 20% m12, 25% m18, 20% m24, 10% m30`), updating Case 2 average monthly Pre-EMI to `24,372.38 INR/mo`, Year 1 net cash flow to `-115,257.30 INR`, Equity IRR to `8.5011%` (from `8.3396%`), and NPV to `2,498,355.28 INR` (from `2,432,293.53 INR`).
+- **Why it changed:** Replacing the opaque `0.55` linear heuristic with an explicit construction-linked tranche schedule models early-year lower drawdown and exposes the schedule as a low-confidence configurable assumption.
+- **Which test was updated:** `tests/baseline/test_current_engine_baseline.py::test_baseline_under_construction_with_gst_and_pre_emi` (Cases 1 and 3 remained bit-exact unchanged).
+- **Classification:** Intentional financial logic correction (Phase 5.1), not a refactor side effect.

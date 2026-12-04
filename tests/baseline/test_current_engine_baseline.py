@@ -82,13 +82,15 @@ def test_baseline_under_construction_with_gst_and_pre_emi():
     assert b.acquisition.gst_inr == pytest.approx(507262.50, rel=1e-6)
     assert b.loan.loan_amount == pytest.approx(7608937.50, rel=1e-6)
     assert b.loan.monthly_emi == pytest.approx(61297.0826, rel=1e-6)
-    assert b.loan.monthly_pre_emi == pytest.approx(26155.7227, rel=1e-6)
+    # Updated in Phase 5.1: switched from flat 55% average drawdown heuristic to staged tranche schedule
+    # (`default_construction_disbursement_schedule`: 10% m0, 15% m6, 20% m12, 25% m18, 20% m24, 10% m30).
+    assert b.loan.monthly_pre_emi == pytest.approx(24372.3779, rel=1e-6)
     assert b.loan.required_upfront_cash == pytest.approx(3783742.50, rel=1e-6)
     assert y1.noi == pytest.approx(-15390.00, rel=1e-6)
-    assert y1.net_cash_flow == pytest.approx(-329258.6719, rel=1e-6)
+    assert y1.net_cash_flow == pytest.approx(-115257.3047, rel=1e-6)
     assert b.exit.net_exit_proceeds == pytest.approx(13598067.1399, rel=1e-6)
-    assert b.equity_irr_pct == pytest.approx(8.339625, rel=1e-5)
-    assert b.npv_inr == pytest.approx(2432293.5257, rel=1e-6)
+    assert b.equity_irr_pct == pytest.approx(8.501072, rel=1e-5)
+    assert b.npv_inr == pytest.approx(2498355.2783, rel=1e-6)
     assert verdict.status == "CAUTION"
 
 

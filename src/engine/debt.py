@@ -5,6 +5,11 @@ from typing import Optional, Tuple
 from src.assumptions import AssumptionRegistry
 from src.audit.trace import TraceCollector
 from src.engine._shared import get_registry
+from src.engine.pre_emi import (
+    DisbursementTranche,
+    calculate_monthly_pre_emi_schedule,
+    load_disbursement_schedule_from_assumptions,
+)
 from src.models import (
     AcquisitionCostBreakdown,
     FinancingInput,
@@ -62,6 +67,7 @@ def build_amortization_schedule(
     uc_months: int = 0,
     annual_prepayment_inr: float = 0.0,
     assumptions: Optional[AssumptionRegistry] = None,
+    tranches: Optional[list[DisbursementTranche]] = None,
 ) -> Tuple[list[dict[str, float]], list[dict[str, float]], float, float, float]:
     """
     Builds exact month-by-month loan amortization schedule and aggregates by year.
@@ -85,8 +91,19 @@ def build_amortization_schedule(
     monthly_rate = annual_rate / 12.0
     regular_emi = calculate_monthly_emi(loan_amount, annual_rate, tenure_years)
 
-    drawdown_pct = float(reg.get_value("default_pre_emi_drawdown_pct"))
-    pre_emi_interest = (loan_amount * drawdown_pct) * monthly_rate if under_construction else 0.0
+    pre_emi_monthly_schedule: list[float] = []
+    if under_construction and uc_months > 0:
+        resolved_tranches = tranches if tranches is not None else load_disbursement_schedule_from_assumptions(reg)
+        pre_emi_monthly_schedule = calculate_monthly_pre_emi_schedule(
+            loan_amount=loan_amount,
+            annual_interest_rate=annual_rate,
+            possession_months=uc_months,
+            tranches=resolved_tranches,
+            assumptions=reg,
+        )
+        avg_monthly_pre_emi = float(sum(pre_emi_monthly_schedule)) / float(uc_months)
+    else:
+        avg_monthly_pre_emi = 0.0
 
     total_months = max(holding_period_years * 12, (uc_months if under_construction else 0) + tenure_years * 12)
     current_balance = loan_amount
@@ -94,9 +111,9 @@ def build_amortization_schedule(
     post_possession_month = 0
     for m in range(1, total_months + 1):
         if under_construction and m <= uc_months:
-            interest_paid = pre_emi_interest
+            interest_paid = pre_emi_monthly_schedule[m - 1]
             principal_paid = 0.0
-            emi_paid = pre_emi_interest
+            emi_paid = interest_paid
         else:
             post_possession_month += 1
             if current_balance <= 0.0:
@@ -151,7 +168,7 @@ def build_amortization_schedule(
             "closing_balance": closing_bal,
         })
 
-    return monthly_schedule, annual_schedule, regular_emi, pre_emi_interest, remaining_balance_H
+    return monthly_schedule, annual_schedule, regular_emi, avg_monthly_pre_emi, remaining_balance_H
 
 
 def compute_loan_breakdown(
@@ -212,16 +229,16 @@ def compute_loan_breakdown(
             result=reg_emi,
         )
         pre_emi_warnings = (
-            ["Using linear 55% average drawdown proxy assumption during construction phase."]
+            ["Pre-EMI calculated from default construction disbursement schedule (confidence: low; replace with bank/project tranche schedule)."]
             if is_uc
             else []
         )
         trace.add(
             output_name="monthly_pre_emi_interest_inr",
-            formula="loan_amount * default_pre_emi_drawdown_pct * (annual_rate / 12) if under_construction else 0",
+            formula="mean(loan_amount * cumulative_drawn_pct(m) * (annual_rate / 12)) over uc_months",
             inputs={"loan_amount": loan_amount, "under_construction": is_uc, "uc_months": uc_months},
             result=pre_emi,
-            assumptions=["default_pre_emi_drawdown_pct"] if is_uc else [],
+            assumptions=["default_construction_disbursement_schedule"] if is_uc else [],
             warnings=pre_emi_warnings,
         )
 

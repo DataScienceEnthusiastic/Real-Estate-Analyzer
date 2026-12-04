@@ -9,6 +9,12 @@ from src.engine.debt import (
     compute_rbi_max_ltv,
 )
 from src.engine.exit import compute_exit_valuation
+from src.engine.pre_emi import (
+    DisbursementTranche,
+    calculate_monthly_pre_emi_schedule,
+    calculate_pre_emi_interest,
+    load_disbursement_schedule_from_assumptions,
+)
 from src.engine.operations import (
     _cumulative_appreciation_factor,
     compute_operating_cash_flows,
@@ -24,13 +30,16 @@ from src.engine.underwriting import (
 )
 
 __all__ = [
+    "DisbursementTranche",
     "_cumulative_appreciation_factor",
     "_investor_tax_multiplier",
     "build_amortization_schedule",
     "buy_vs_rent",
     "calculate_equity_irr",
     "calculate_monthly_emi",
+    "calculate_monthly_pre_emi_schedule",
     "calculate_npv",
+    "calculate_pre_emi_interest",
     "compute_acquisition_costs",
     "compute_exit_valuation",
     "compute_liquid_benchmarks",
@@ -40,6 +49,7 @@ __all__ = [
     "compute_tax_multiplier",
     "estimate_annual_property_tax",
     "estimate_monthly_maintenance",
+    "load_disbursement_schedule_from_assumptions",
     "run_full_underwriting_matrix",
     "run_scenario_underwriting",
 ]

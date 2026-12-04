@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from src.assumptions import AssumptionRegistry
+from src.assumptions import AssumptionRegistry, load_scenario_set
 from src.audit.trace import TraceCollector
 from src.engine._shared import get_registry
 from src.engine.acquisition import compute_acquisition_costs
@@ -149,22 +149,39 @@ def run_full_underwriting_matrix(
     macro: Optional[dict[str, float]] = None,
     assumptions: Optional[AssumptionRegistry] = None,
     trace: Optional[TraceCollector] = None,
+    scenario_set_name: str = "pune_default_scenario_set",
 ) -> ScenarioMatrixResult:
-    """Runs Best, Base, and Worst scenarios along with dedicated stress test modules."""
+    """Runs Best, Base, and Worst scenarios from configured scenario set plus stress modules."""
     reg = get_registry(assumptions)
+    scenario_cfg = load_scenario_set(scenario_set_name)
+    upside = scenario_cfg["upside"]
+    base_cfg = scenario_cfg["base"]
+    downside = scenario_cfg["downside"]
+
     med_appreciation = property_input.appreciation_rate
     base_loan_rate = financing_input.home_loan_interest_rate_pct
+
+    def _resolve_vacancy(mode: str) -> float:
+        if mode == "best":
+            return property_input.vacancy_months_best
+        if mode == "worst":
+            return property_input.vacancy_months_worst
+        return property_input.vacancy_months_avg
+
+    best_rate = base_loan_rate + float(upside["loan_rate_shock_pct"])
+    if "min_loan_rate_pct" in upside:
+        best_rate = max(float(upside["min_loan_rate_pct"]), best_rate)
 
     best_res = run_scenario_underwriting(
         property_input=property_input,
         financing_input=financing_input,
         investor=investor,
         macro=macro,
-        scenario_appreciation_rate=med_appreciation + 0.015,
-        scenario_vacancy_months=property_input.vacancy_months_best,
-        scenario_loan_rate=max(0.065, base_loan_rate - 0.005),
-        scenario_exit_discount_pct=0.00,
-        scenario_uc_delay_months=0,
+        scenario_appreciation_rate=med_appreciation + float(upside["appreciation_shift_pct"]),
+        scenario_vacancy_months=_resolve_vacancy(str(upside["vacancy_mode"])),
+        scenario_loan_rate=best_rate,
+        scenario_exit_discount_pct=float(upside.get("exit_discount_pct", 0.0)),
+        scenario_uc_delay_months=int(round(property_input.avg_uc_delay_months * float(upside.get("uc_delay_multiplier", 0.0)))),
         assumptions=reg,
     )
 
@@ -173,13 +190,22 @@ def run_full_underwriting_matrix(
         financing_input=financing_input,
         investor=investor,
         macro=macro,
-        scenario_appreciation_rate=med_appreciation,
-        scenario_vacancy_months=property_input.vacancy_months_avg,
-        scenario_loan_rate=base_loan_rate,
-        scenario_exit_discount_pct=0.00,
-        scenario_uc_delay_months=int(round(property_input.avg_uc_delay_months)),
+        scenario_appreciation_rate=med_appreciation + float(base_cfg["appreciation_shift_pct"]),
+        scenario_vacancy_months=_resolve_vacancy(str(base_cfg["vacancy_mode"])),
+        scenario_loan_rate=base_loan_rate + float(base_cfg["loan_rate_shock_pct"]),
+        scenario_exit_discount_pct=float(base_cfg.get("exit_discount_pct", 0.0)),
+        scenario_uc_delay_months=int(round(property_input.avg_uc_delay_months * float(base_cfg.get("uc_delay_multiplier", 1.0)))),
         assumptions=reg,
         trace=trace,
+    )
+
+    worst_appr = med_appreciation + float(downside["appreciation_shift_pct"])
+    if "min_appreciation_pct" in downside:
+        worst_appr = max(float(downside["min_appreciation_pct"]), worst_appr)
+    worst_exit_disc = (
+        property_input.exit_discount_stress_pct
+        if downside.get("exit_discount_mode") == "property_stress"
+        else float(downside.get("exit_discount_pct", 0.0))
     )
 
     worst_res = run_scenario_underwriting(
@@ -187,11 +213,11 @@ def run_full_underwriting_matrix(
         financing_input=financing_input,
         investor=investor,
         macro=macro,
-        scenario_appreciation_rate=max(0.02, med_appreciation - 0.025),
-        scenario_vacancy_months=property_input.vacancy_months_worst,
-        scenario_loan_rate=base_loan_rate + 0.020,
-        scenario_exit_discount_pct=property_input.exit_discount_stress_pct,
-        scenario_uc_delay_months=int(round(property_input.avg_uc_delay_months * 1.5)),
+        scenario_appreciation_rate=worst_appr,
+        scenario_vacancy_months=_resolve_vacancy(str(downside["vacancy_mode"])),
+        scenario_loan_rate=base_loan_rate + float(downside["loan_rate_shock_pct"]),
+        scenario_exit_discount_pct=worst_exit_disc,
+        scenario_uc_delay_months=int(round(property_input.avg_uc_delay_months * float(downside.get("uc_delay_multiplier", 1.5)))),
         assumptions=reg,
     )
 
