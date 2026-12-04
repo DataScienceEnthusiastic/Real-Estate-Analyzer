@@ -1,0 +1,197 @@
+rbi_policy_repo_rate_pct:
+  key: rbi_policy_repo_rate_pct
+  value: 0.055
+  unit: fraction
+  category: macro
+  geography: India
+  valid_from: "2026-10-09"
+  valid_to: null
+  source_name: Reserve Bank of India
+  source_url: https://www.rbi.org.in/scripts/BS_NSDPDisplay.aspx
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: Policy repo rate anchor from pune_macro_constants_v2.csv.
+
+base_home_loan_rate_pct:
+  key: base_home_loan_rate_pct
+  value: 0.075
+  unit: fraction
+  category: loan
+  geography: India
+  valid_from: "2026-10-15"
+  valid_to: null
+  source_name: State Bank of India
+  source_url: https://sbi.bank.in/web/interest-rates/interest-rates/loan-schemes-interest-rates
+  confidence: medium
+  last_updated: null
+  override_allowed: true
+  notes: Base floating card rate starting tier; actual borrower rate depends on credit score.
+
+standard_resale_brokerage_pct:
+  key: standard_resale_brokerage_pct
+  value: 0.015
+  unit: fraction
+  category: market
+  geography: Pune
+  valid_from: "2026-11-22"
+  valid_to: null
+  source_name: existing_repository_macro_constants
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: true
+  notes: Migrated from existing portal benchmark average (1%-2% per side). Negotiable in practice.
+
+brokerage_gst_rate_pct:
+  key: brokerage_gst_rate_pct
+  value: 0.18
+  unit: fraction
+  category: market
+  geography: India
+  valid_from: null
+  valid_to: null
+  source_name: existing_repository_hardcoded_value
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: false
+  notes: 18% GST applied on brokerage fees (existing 1.18 multiplier). Requires verification.
+
+liquid_benchmark_fd_rate_pct:
+  key: liquid_benchmark_fd_rate_pct
+  value: 0.0605
+  unit: fraction
+  category: market
+  geography: India
+  valid_from: "2024-06-15"
+  valid_to: null
+  source_name: State Bank of India
+  source_url: https://sbi.bank.in/web/interest-rates/deposit-rates/retail-domestic-term-deposits
+  confidence: medium
+  last_updated: null
+  override_allowed: true
+  notes: SBI domestic retail term deposit card rate (< INR 3 Cr, 5-10y).
+
+liquid_benchmark_nifty50_cagr_pct:
+  key: liquid_benchmark_nifty50_cagr_pct
+  value: 0.1348
+  unit: fraction
+  category: market
+  geography: India
+  valid_from: "2026-11-21"
+  valid_to: null
+  source_name: NSE Indices Limited
+  source_url: https://www.niftyindices.com/Factsheet/Factsheet_Nifty50.pdf
+  confidence: medium
+  last_updated: null
+  override_allowed: true
+  notes: Trailing 10y Nifty 50 TRI CAGR; historical CAGR does not guarantee future returns.
+
+default_monthly_maintenance_per_sqft:
+  key: default_monthly_maintenance_per_sqft
+  value: 4.0
+  unit: INR_per_sqft_per_month
+  category: market
+  geography: Pune
+  valid_from: null
+  valid_to: null
+  source_name: existing_repository_hardcoded_value
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: true
+  notes: Migrated from recommender/UI hardcoded value. Replace with locality/project-specific society charges.
+
+default_property_tax_proxy_rate:
+  key: default_property_tax_proxy_rate
+  value: 0.0025
+  unit: fraction_of_taxable_value_per_year
+  category: market
+  geography: Pune
+  valid_from: null
+  valid_to: null
+  source_name: existing_repository_hardcoded_value
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: true
+  notes: Proxy rate migrated from existing code. Not a verified municipal property tax formula.
+
+default_pre_emi_drawdown_pct:
+  key: default_pre_emi_drawdown_pct
+  value: 0.55
+  unit: fraction
+  category: loan
+  geography: India
+  valid_from: null
+  valid_to: null
+  source_name: existing_repository_hardcoded_value
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: true
+  notes: Legacy linear 55% average construction drawdown heuristic. Prefer disbursement schedule.
+
+default_construction_disbursement_schedule:
+  key: default_construction_disbursement_schedule
+  value:
+    - month: 0
+      percentage: 0.10
+      label: booking
+    - month: 6
+      percentage: 0.15
+      label: plinth
+    - month: 12
+      percentage: 0.20
+      label: structure
+    - month: 18
+      percentage: 0.25
+      label: brickwork
+    - month: 24
+      percentage: 0.20
+      label: finishing
+    - month: 30
+      percentage: 0.10
+      label: possession
+  unit: schedule
+  category: loan
+  geography: India
+  valid_from: null
+  valid_to: null
+  source_name: manual_placeholder
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: true
+  notes: Placeholder construction-linked disbursement schedule. Replace with bank/project-specific schedule before relying on result.
+
+long_term_appreciation_anchor_pct:
+  key: long_term_appreciation_anchor_pct
+  value: 0.065
+  unit: fraction
+  category: market
+  geography: Pune
+  valid_from: null
+  valid_to: null
+  source_name: manual_placeholder
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: true
+  notes: Long-run appreciation anchor used after Year 5 when mean reversion is enabled. Requires verification.
+
+appreciation_mean_reversion_weight:
+  key: appreciation_mean_reversion_weight
+  value: 0.75
+  unit: fraction
+  category: market
+  geography: Pune
+  valid_from: null
+  valid_to: null
+  source_name: existing_repository_hardcoded_value
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: true
+  notes: Weight blending excess 3-5y appreciation toward anchor rate by Year 10.

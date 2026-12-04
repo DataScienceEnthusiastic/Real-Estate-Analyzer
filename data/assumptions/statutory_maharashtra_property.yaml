@@ -1,0 +1,224 @@
+stamp_duty_urban_male_pct:
+  key: stamp_duty_urban_male_pct
+  value: 0.07
+  unit: fraction
+  category: statutory
+  geography: Maharashtra
+  valid_from: "2022-04-01"
+  valid_to: null
+  source_name: IGR Maharashtra Department of Registration and Stamps
+  source_url: https://igrmaharashtra.gov.in/eASR/
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: Confirmed 7% total for Pune urban male (PMC/PCMC). Requires periodic verification against active Gazette.
+
+stamp_duty_rural_male_pct:
+  key: stamp_duty_rural_male_pct
+  value: 0.04
+  unit: fraction
+  category: statutory
+  geography: Maharashtra
+  valid_from: "2020-09-01"
+  valid_to: null
+  source_name: IGR Maharashtra Department of Registration and Stamps
+  source_url: https://igrmaharashtra.gov.in/eASR/
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: PMRDA Gram Panchayat residential limits (3% stamp duty + 1% Zilla Parishad cess).
+
+stamp_duty_female_rebate_pct:
+  key: stamp_duty_female_rebate_pct
+  value: 0.01
+  unit: fraction
+  category: statutory
+  geography: Maharashtra
+  valid_from: "2021-04-01"
+  valid_to: null
+  source_name: Government of Maharashtra Finance Department
+  source_url: https://gras.mahakosh.gov.in/echallan/
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: 1% statutory concession on basic stamp duty for female buyers.
+
+registration_fee_pct:
+  key: registration_fee_pct
+  value: 0.01
+  unit: fraction
+  category: statutory
+  geography: Maharashtra
+  valid_from: "2000-04-01"
+  valid_to: null
+  source_name: IGR Maharashtra Department of Registration and Stamps
+  source_url: https://igrmaharashtra.gov.in/eASR/
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: 1% of agreement value or ready reckoner market value whichever is higher.
+
+registration_fee_cap_inr:
+  key: registration_fee_cap_inr
+  value: 30000.0
+  unit: INR
+  category: statutory
+  geography: Maharashtra
+  valid_from: "2000-04-01"
+  valid_to: null
+  source_name: IGR Maharashtra Department of Registration and Stamps
+  source_url: https://igrmaharashtra.gov.in/eASR/
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: Maximum statutory ceiling under Article 25 of Maharashtra Registration Rules.
+
+gst_uc_non_affordable_pct:
+  key: gst_uc_non_affordable_pct
+  value: 0.05
+  unit: fraction
+  category: statutory
+  geography: India
+  valid_from: "2019-04-01"
+  valid_to: null
+  source_name: CBIC GST Council
+  source_url: https://taxinformation.cbic.gov.in/view-pdf/1000851/ENG/Notifications
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: Effective 5% GST without ITC under Notification No. 03/2019-Central Tax (Rate).
+
+gst_uc_affordable_pct:
+  key: gst_uc_affordable_pct
+  value: 0.01
+  unit: fraction
+  category: statutory
+  geography: India
+  valid_from: "2019-04-01"
+  valid_to: null
+  source_name: CBIC GST Council
+  source_url: https://taxinformation.cbic.gov.in/view-pdf/1000851/ENG/Notifications
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: Effective 1% GST without ITC for affordable units <= 45L and <= 60 sqm (~645.83 sqft).
+
+gst_uc_affordable_price_cap_inr:
+  key: gst_uc_affordable_price_cap_inr
+  value: 4500000.0
+  unit: INR
+  category: statutory
+  geography: India
+  valid_from: "2019-04-01"
+  valid_to: null
+  source_name: CBIC GST Council
+  source_url: https://taxinformation.cbic.gov.in/view-pdf/1000851/ENG/Notifications
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: Statutory GST affordable housing agreement value ceiling.
+
+gst_uc_affordable_carpet_cap_sqft:
+  key: gst_uc_affordable_carpet_cap_sqft
+  value: 645.83
+  unit: sqft
+  category: statutory
+  geography: India
+  valid_from: "2019-04-01"
+  valid_to: null
+  source_name: CBIC GST Council
+  source_url: https://taxinformation.cbic.gov.in/view-pdf/1000851/ENG/Notifications
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: 60 sq.m metric threshold converted to sq.ft. (60 * 10.7639).
+
+gst_uc_commercial_pct:
+  key: gst_uc_commercial_pct
+  value: 0.12
+  unit: fraction
+  category: statutory
+  geography: India
+  valid_from: "2019-04-01"
+  valid_to: null
+  source_name: CBIC GST Council
+  source_url: https://taxinformation.cbic.gov.in/view-pdf/1000851/ENG/Notifications
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: Standalone commercial CREP rate retained from existing macro constants.
+
+max_ltv_upto_30l_pct:
+  key: max_ltv_upto_30l_pct
+  value: 0.9
+  unit: fraction
+  category: regulatory
+  geography: India
+  valid_from: "2015-10-08"
+  valid_to: null
+  source_name: Reserve Bank of India
+  source_url: https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=10064&Mode=0
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: RBI Circular DBR.BP.BC.No.44/08.12.015/2015-16 tier <= INR 30 Lakhs.
+
+max_ltv_30l_to_75l_pct:
+  key: max_ltv_30l_to_75l_pct
+  value: 0.8
+  unit: fraction
+  category: regulatory
+  geography: India
+  valid_from: "2015-10-08"
+  valid_to: null
+  source_name: Reserve Bank of India
+  source_url: https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=10064&Mode=0
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: RBI Circular DBR.BP.BC.No.44/08.12.015/2015-16 tier INR 30L-75L.
+
+max_ltv_above_75l_pct:
+  key: max_ltv_above_75l_pct
+  value: 0.75
+  unit: fraction
+  category: regulatory
+  geography: India
+  valid_from: "2015-10-08"
+  valid_to: null
+  source_name: Reserve Bank of India
+  source_url: https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=10064&Mode=0
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: RBI Circular DBR.BP.BC.No.44/08.12.015/2015-16 tier > INR 75L.
+
+rbi_ltv_tier1_cap_inr:
+  key: rbi_ltv_tier1_cap_inr
+  value: 3000000.0
+  unit: INR
+  category: regulatory
+  geography: India
+  valid_from: "2015-10-08"
+  valid_to: null
+  source_name: Reserve Bank of India
+  source_url: https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=10064&Mode=0
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: RBI Circular DBR.BP.BC.No.44/08.12.015/2015-16 upper bound for 90% LTV tier.
+
+rbi_ltv_tier2_cap_inr:
+  key: rbi_ltv_tier2_cap_inr
+  value: 7500000.0
+  unit: INR
+  category: regulatory
+  geography: India
+  valid_from: "2015-10-08"
+  valid_to: null
+  source_name: Reserve Bank of India
+  source_url: https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=10064&Mode=0
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: RBI Circular DBR.BP.BC.No.44/08.12.015/2015-16 upper bound for 80% LTV tier.

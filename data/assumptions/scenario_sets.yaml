@@ -1,0 +1,31 @@
+pune_default_scenario_set:
+  metadata:
+    source_name: existing_repository_hardcoded_value
+    confidence: low
+    notes: Migrated directly from run_full_underwriting_matrix in src/finance_engine.py. Not claimed to be statistically calibrated.
+
+  base:
+    appreciation_shift_pct: 0.0
+    rent_growth_shift_pct: 0.0
+    loan_rate_shock_pct: 0.0
+    vacancy_mode: avg
+    exit_discount_pct: 0.0
+    uc_delay_multiplier: 1.0
+
+  upside:
+    appreciation_shift_pct: 0.015
+    rent_growth_shift_pct: 0.0
+    loan_rate_shock_pct: -0.005
+    min_loan_rate_pct: 0.065
+    vacancy_mode: best
+    exit_discount_pct: 0.0
+    uc_delay_multiplier: 0.0
+
+  downside:
+    appreciation_shift_pct: -0.025
+    min_appreciation_pct: 0.02
+    rent_growth_shift_pct: 0.0
+    loan_rate_shock_pct: 0.020
+    vacancy_mode: worst
+    exit_discount_mode: property_stress
+    uc_delay_multiplier: 1.5

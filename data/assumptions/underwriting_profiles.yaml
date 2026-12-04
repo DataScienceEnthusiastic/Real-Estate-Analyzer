@@ -1,0 +1,24 @@
+moderate:
+  profile_name: Moderate (Default Migrated Thresholds)
+  source_name: existing_repository_hardcoded_value
+  confidence: low
+  notes: Thresholds migrated directly from src/decision_gates.py without alteration. Requires calibration against institutional credit policy.
+  min_down_payment_buffer_months_fail: 3.0
+  max_foir_pass: 0.40
+  max_foir_warn: 0.50
+  max_stressed_foir_warn: 0.50
+  max_stressed_foir_fail: 0.60
+  min_vacancy_buffer_months_fail: 1.0
+  min_vacancy_buffer_months_warn: 3.0
+  max_quarters_to_sell_warn: 6.0
+  min_year3_recovery_pass: 0.75
+  min_year3_recovery_fail: 0.65
+  min_net_yield_investment_warn: 2.0
+  min_gross_yield_warn: 1.5
+  max_market_to_rr_warn: 2.50
+  min_dscr_note_threshold: 0.50
+  max_upfront_concentration_pct: 85.0
+  gate4_risk_premium_pct: 4.0
+  self_use_fd_lag_fail_pct: 1.0
+  self_use_fd_premium_pass_pct: 2.0
+  self_use_wealth_preservation_ratio: 0.90

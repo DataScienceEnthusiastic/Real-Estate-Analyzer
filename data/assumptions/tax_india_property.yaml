@@ -1,0 +1,224 @@
+tax_rule_set_name:
+  key: tax_rule_set_name
+  value: India Income-tax Act Post-July-2024 Baseline
+  unit: identifier
+  category: tax
+  geography: India
+  valid_from: "2024-07-23"
+  valid_to: null
+  source_name: existing_repository_macro_constants
+  source_url: null
+  confidence: medium
+  last_updated: null
+  override_allowed: false
+  notes: Rule set label representing existing tax logic migrated from repository constants.
+
+tax_rule_set_financial_year:
+  key: tax_rule_set_financial_year
+  value: FY2026-27
+  unit: fiscal_year
+  category: tax
+  geography: India
+  valid_from: "2026-04-01"
+  valid_to: "2027-03-31"
+  source_name: existing_repository_macro_constants
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: false
+  notes: Financial year scope declared in existing repository constants. Requires annual Budget check.
+
+tds_property_threshold_inr:
+  key: tds_property_threshold_inr
+  value: 5000000.0
+  unit: INR
+  category: tax
+  geography: India
+  valid_from: "2013-06-01"
+  valid_to: null
+  source_name: Income Tax Department
+  source_url: https://incometaxindia.gov.in/Pages/acts/income-tax-act.aspx
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: Section 194-IA / 393(1) threshold on sale consideration or stamp duty value.
+
+tds_property_rate_pct:
+  key: tds_property_rate_pct
+  value: 0.01
+  unit: fraction
+  category: tax
+  geography: India
+  valid_from: "2013-06-01"
+  valid_to: null
+  source_name: Income Tax Department
+  source_url: https://incometaxindia.gov.in/Pages/acts/income-tax-act.aspx
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: Buyer deduction rate (assumes seller holds valid PAN).
+
+rental_std_deduction_pct:
+  key: rental_std_deduction_pct
+  value: 0.3
+  unit: fraction
+  category: tax
+  geography: India
+  valid_from: "2002-04-01"
+  valid_to: null
+  source_name: Income Tax Department
+  source_url: https://incometaxindia.gov.in/Pages/acts/income-tax-act.aspx
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: 30% flat deduction on Net Annual Value under Section 24(a) / 22(1)(a).
+
+ltcg_tax_rate_post_july2024_pct:
+  key: ltcg_tax_rate_post_july2024_pct
+  value: 0.125
+  unit: fraction
+  category: tax
+  geography: India
+  valid_from: "2024-07-23"
+  valid_to: null
+  source_name: Income Tax Department
+  source_url: https://incometaxindia.gov.in/Pages/acts/income-tax-act.aspx
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: Flat 12.5% LTCG without indexation for transfers post 23 July 2024.
+
+ltcg_holding_threshold_years:
+  key: ltcg_holding_threshold_years
+  value: 2.0
+  unit: years
+  category: tax
+  geography: India
+  valid_from: "2017-04-01"
+  valid_to: null
+  source_name: Income Tax Department
+  source_url: https://incometaxindia.gov.in/Pages/acts/income-tax-act.aspx
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: 24-month holding cutoff separating short-term vs long-term capital gains on immovable property.
+
+ltcg_holding_period_months:
+  key: ltcg_holding_period_months
+  value: 24
+  unit: months
+  category: tax
+  geography: India
+  valid_from: "2017-04-01"
+  valid_to: null
+  source_name: existing_repository_macro_constants
+  source_url: null
+  confidence: high
+  last_updated: null
+  override_allowed: false
+  notes: Equivalent 24-month holding period threshold for property LTCG.
+
+health_education_cess_pct:
+  key: health_education_cess_pct
+  value: 0.04
+  unit: fraction
+  category: tax
+  geography: India
+  valid_from: null
+  valid_to: null
+  source_name: existing_repository_hardcoded_value
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: false
+  notes: Migrated from existing _investor_tax_multiplier (1.04) logic. Requires statutory verification.
+
+interest_deduction_cap_self_occupied_inr:
+  key: interest_deduction_cap_self_occupied_inr
+  value: 200000.0
+  unit: INR
+  category: tax
+  geography: India
+  valid_from: null
+  valid_to: null
+  source_name: existing_repository_hardcoded_value
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: false
+  notes: Migrated from existing Old Regime self-occupied Section 24(b) cap and HP loss set-off cap. Requires verification.
+
+hp_loss_carryforward_years:
+  key: hp_loss_carryforward_years
+  value: 8
+  unit: years
+  category: tax
+  geography: India
+  valid_from: null
+  valid_to: null
+  source_name: existing_repository_hardcoded_value
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: false
+  notes: Migrated from existing Section 71B 8-year carryforward logic. Requires verification.
+
+pre_construction_interest_amort_years:
+  key: pre_construction_interest_amort_years
+  value: 5
+  unit: years
+  category: tax
+  geography: India
+  valid_from: null
+  valid_to: null
+  source_name: existing_repository_hardcoded_value
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: false
+  notes: Migrated from existing Section 24(b) 1/5th pre-EMI amortization logic.
+
+equity_ltcg_rate_pct:
+  key: equity_ltcg_rate_pct
+  value: 0.125
+  unit: fraction
+  category: tax
+  geography: India
+  valid_from: null
+  valid_to: null
+  source_name: existing_repository_hardcoded_value
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: false
+  notes: Migrated from existing equity benchmark exit tax logic. Requires verification.
+
+equity_stcg_rate_pct:
+  key: equity_stcg_rate_pct
+  value: 0.20
+  unit: fraction
+  category: tax
+  geography: India
+  valid_from: null
+  valid_to: null
+  source_name: existing_repository_hardcoded_value
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: false
+  notes: Migrated from existing <=1y equity benchmark withdrawal tax logic. Requires verification.
+
+equity_ltcg_annual_exemption_inr:
+  key: equity_ltcg_annual_exemption_inr
+  value: 125000.0
+  unit: INR
+  category: tax
+  geography: India
+  valid_from: null
+  valid_to: null
+  source_name: existing_repository_hardcoded_value
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: false
+  notes: Migrated from existing equity LTCG INR 1.25L exemption assumption.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
+from src.audit.trace import TraceCollector
 from src.charts import format_inr
 from src.models import (
     GateResult,
@@ -338,6 +339,7 @@ def evaluate_master_verdict(
     property_input: PropertyInput,
     financing_input: FinancingInput,
     matrix: ScenarioMatrixResult,
+    trace: Optional[TraceCollector] = None,
 ) -> MasterVerdict:
     """
     Executes all 4 hierarchical gates and synthesizes the definitive Go / Caution / No-Go verdict.
@@ -388,12 +390,20 @@ def evaluate_master_verdict(
         color = "amber"
         summary = "PROCEED WITH CARE: You can afford the EMIs, but watch out for a high asking price, low rental return, or lower profit than safer options."
 
-    return MasterVerdict(
+    verdict = MasterVerdict(
         status=status,
         color=color,
         summary=summary,
         gates=all_gates,
     )
+    if trace is not None:
+        trace.add(
+            output_name="decision_verdict",
+            formula="hierarchical 4-gate pass/warn/fail evaluation",
+            inputs={f"gate_{g.gate_number}": g.status for g in all_gates},
+            result=status,
+        )
+    return verdict
 
 
 evaluate_decision_gates = evaluate_master_verdict
