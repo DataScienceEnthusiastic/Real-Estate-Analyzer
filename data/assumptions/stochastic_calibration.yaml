@@ -11,78 +11,103 @@
 appreciation_corridors:
   value:
     warning_overlapping_4q_volatility: >-
-      sigma_yoy is the sample SD of overlapping 4-quarter changes (NOT i.i.d. annual volatility).
-      NHB RESIDEX indices are 4-quarter moving averages; even annualized log-increment SD (sd_dlog_ann)
-      remains smoothed. Use sigma_scenario_multipliers {0.75, 1.0, 1.5}x for stress testing.
+      overlapping_yoy_sd_pct is the sample SD of overlapping 4-quarter changes (NOT i.i.d. annual volatility).
+      NHB RESIDEX indices are 4-quarter moving averages. Use ar1_4q_sum_sd_pct (from quarterly log increments
+      with AR(1) covariance) and non-overlapping 4-offset annual YoY SD ranges alongside sigma_scenario_multipliers
+      {0.75, 1.0, 1.5}x for stress testing. Do NOT use naive sd_q * sqrt(4).
     sigma_scenario_multipliers: [0.75, 1.0, 1.5]
     nhb_pune:
-      segment_scope: "nhb_segment_id == 2 (2018-Q2 to 2025-Q4)"
+      segment_scope: "nhb_segment_id == 2 (2019-Q2 to 2025-Q4)"
       n_yoy: 27
       mu_yoy_pct: 4.0592
       sigma_yoy_pct: 2.8604
+      non_overlapping_offset_ns: [7, 7, 7, 6]
+      non_overlapping_yoy_sd_min_pct: 2.7426
+      non_overlapping_yoy_sd_max_pct: 3.4885
+      non_overlapping_stability_flag: "STABLE_DESCRIPTIVE"
       ar1_yoy: 0.8599
       n_eff_mean: 2.033
       n_eff_var: 4.044
-      se_ar1: 0.0982
+      se_rho: 0.0982
+      se_mean_ar_pct: 2.0060
       dlog_n: 30
-      dlog_annualized_sd_pct: 1.9226
-      dlog_ar1: 0.4596
+      sd_q_pct: 0.9613
+      ar1_q: 0.4596
+      ar1_4q_sum_sd_pct: 2.6841
       derivation_note: >-
-        Quarterly log-increment SD * sqrt(4) = 1.92% on 4Q moving-average index (still smoothed;
-        do not assume unsmoothed spot volatility).
+        AR(1)-adjusted 4Q-sum SD = sd_q * sqrt(4 + 6*rho_q + 4*rho_q^2 + 2*rho_q^3) = 2.68% on
+        4Q moving-average index (still smoothed; naive sd_q*sqrt(4) removed).
     nhb_pcmc:
-      segment_scope: "nhb_segment_id == 2 (2018-Q2 to 2025-Q4)"
+      segment_scope: "nhb_segment_id == 2 (2019-Q2 to 2025-Q4)"
       n_yoy: 27
       mu_yoy_pct: 2.3461
       sigma_yoy_pct: 2.9559
+      non_overlapping_offset_ns: [7, 7, 7, 6]
+      non_overlapping_yoy_sd_min_pct: 3.0155
+      non_overlapping_yoy_sd_max_pct: 3.2856
+      non_overlapping_stability_flag: "STABLE_DESCRIPTIVE"
       ar1_yoy: 0.9221
       n_eff_mean: 1.095
       n_eff_var: 2.186
-      se_ar1: 0.0745
+      se_rho: 0.0745
+      se_mean_ar_pct: 2.8249
       dlog_n: 30
-      dlog_annualized_sd_pct: 1.9527
-      dlog_ar1: 0.5482
+      sd_q_pct: 0.9764
+      ar1_q: 0.5482
+      ar1_4q_sum_sd_pct: 2.8997
       derivation_note: >-
-        Quarterly log-increment SD * sqrt(4) = 1.95% on 4Q moving-average index (still smoothed;
-        n_eff_mean = 1.10 indicates extreme estimation uncertainty).
+        AR(1)-adjusted 4Q-sum SD = 2.90% on 4Q moving-average index; n_eff_mean = 1.10 indicates
+        extreme estimation uncertainty for the mean (se_mean_ar_pct = 2.82%).
     nhb_chakan:
-      segment_scope: "nhb_segment_id == 2 (2018-Q2 to 2025-Q4)"
+      segment_scope: "nhb_segment_id == 2 (2019-Q2 to 2025-Q4)"
       n_yoy: 27
       mu_yoy_pct: 2.0311
       sigma_yoy_pct: 4.1944
+      non_overlapping_offset_ns: [7, 7, 7, 6]
+      non_overlapping_yoy_sd_min_pct: 3.7853
+      non_overlapping_yoy_sd_max_pct: 5.2822
+      non_overlapping_stability_flag: "STABLE_DESCRIPTIVE"
       ar1_yoy: 0.8746
       n_eff_mean: 1.807
       n_eff_var: 3.597
-      se_ar1: 0.0933
+      se_rho: 0.0933
+      se_mean_ar_pct: 3.1206
       dlog_n: 30
-      dlog_annualized_sd_pct: 2.8028
-      dlog_ar1: 0.4923
+      sd_q_pct: 1.4014
+      ar1_q: 0.4923
+      ar1_4q_sum_sd_pct: 4.0036
       derivation_note: >-
-        Quarterly log-increment SD * sqrt(4) = 2.80% on 4Q moving-average index (still smoothed;
-        reflects peripheral industrial corridor cyclicality).
+        AR(1)-adjusted 4Q-sum SD = 4.00% on 4Q moving-average index; reflects peripheral industrial
+        corridor cyclicality with wide offset spread (3.79%-5.28%).
     rbi_pune:
-      segment_scope: "continuous_all_quarters (2022-Q2 to 2026-Q3)"
+      segment_scope: "continuous_all_quarters (2023-Q2 to 2026-Q3)"
       n_yoy: 14
       mu_yoy_pct: 3.8639
       sigma_yoy_pct: 2.6834
+      non_overlapping_offset_ns: [4, 4, 3, 3]
+      non_overlapping_yoy_sd_min_pct: 0.9099
+      non_overlapping_yoy_sd_max_pct: 5.5522
+      non_overlapping_stability_flag: "UNSTABLE_TINY_OFFSET_N"
       ar1_yoy: 0.0165
       n_eff_mean: 13.547
       n_eff_var: 13.992
-      se_ar1: 0.2672
+      se_rho: 0.2672
+      se_mean_ar_pct: 0.7291
       dlog_n: 17
-      dlog_annualized_sd_pct: 4.3299
-      dlog_ar1: -0.6063
+      sd_q_pct: 2.1650
+      ar1_q: -0.6063
+      ar1_4q_sum_sd_pct: 2.5495
       derivation_note: >-
         Raw quarterly index exhibits negative QoQ autocorrelation (-0.61) indicative of quarterly
-        transaction-mix bounce; sigma_yoy (2.68%) and dlog_annualized_sd (4.33%) should both be
-        wrapped with {0.75, 1.0, 1.5}x scenario multipliers.
+        transaction-mix bounce; non-overlapping offset range (0.91%-5.55%, n=3-4 per offset) is
+        flagged UNSTABLE_TINY_OFFSET_N. AR(1)-adjusted 4Q-sum SD = 2.55% accounts for negative bounce.
   unit: pct_and_dimensionless
   source: pune-final-datasets/09_macro_quarterly_clean.csv (empirical descriptive stats; volatility scaling is ASSUMPTION)
   confidence: low
   override_allowed: true
   notes: >-
-    NHB corridors have tiny AR(1)-adjusted n_eff_mean (1.10 to 2.03). Treat corridor parameters
-    as scenario anchors with {0.75, 1.0, 1.5}x dispersion bands, never as precise forecasts.
+    NHB corridors have tiny AR(1)-adjusted n_eff_mean (1.10 to 2.03) and large se_mean_ar_pct (2.01% to 3.12%).
+    Treat corridor parameters as scenario anchors with {0.75, 1.0, 1.5}x dispersion bands, never as precise forecasts.
 
 locality_to_corridor_mapping:
   value:
@@ -117,7 +142,7 @@ locality_to_corridor_mapping:
       Wadgaon Bk/Anand Nagar: nhb_pune
       Aundh: nhb_pune
       Baner/Balewadi: nhb_pune
-      Hinjewadi: nhb_pcmc
+      Hinjewadi: nhb_pune
       Karve Nagar: nhb_pune
       Kothrud: nhb_pune
       Mahalunge: nhb_pune
@@ -142,8 +167,10 @@ locality_to_corridor_mapping:
   confidence: low
   override_allowed: true
   notes: >-
-    Hinjewadi (PMRDA_Rural, Mulshi) and Wakad (PCMC, Mulshi) are mapped to nhb_pcmc due to PCMC/IT
-    corridor co-movement; switch to nhb_pune for boundary sensitivity testing.
+    Locked Phase 1.5.1 counts: 30 nhb_pune / 12 nhb_pcmc / 1 nhb_chakan (43 localities total).
+    Hinjewadi (PMRDA_Rural, Mulshi) is mapped to nhb_pune to align with Pune West IT-residential
+    micro-markets (Baner/Balewadi/Mahalunge/Pashan). Boundary sensitivity note: test Wakad,
+    Hinjewadi, Pirangut/Bhugaon, and Moshi/Charholi across adjacent corridors.
 
 repo_to_sbi_passthrough_first_diff:
   value:
@@ -169,29 +196,38 @@ repo_to_sbi_passthrough_first_diff:
 
 macro_factor_correlations:
   value:
-    scenario_grid:
+    variables: [appreciation, rent_growth, loan_rate, vacancy, exit_discount]
+    uc_delay_independence_note: >-
+      UC delay hurdle (`uc_delay_hurdle_proxy`) is modeled as independent of the 5-factor macro
+      correlation block in Phase 1.5.1; test correlated project-delay stress via explicit scenario
+      overrides rather than undocumented correlation guesses.
+    scenario_matrices:
       low_stress:
-        corr_appr_rent_growth: 0.20
-        corr_appr_loan_rate: 0.00
-        corr_appr_vacancy: -0.15
-        corr_appr_exit_discount: -0.20
+        - [ 1.00,  0.20,  0.00, -0.15, -0.20]
+        - [ 0.20,  1.00,  0.05, -0.15, -0.10]
+        - [ 0.00,  0.05,  1.00,  0.10,  0.15]
+        - [-0.15, -0.15,  0.10,  1.00,  0.20]
+        - [-0.20, -0.10,  0.15,  0.20,  1.00]
       base_assumption:
-        corr_appr_rent_growth: 0.40
-        corr_appr_loan_rate: -0.20
-        corr_appr_vacancy: -0.35
-        corr_appr_exit_discount: -0.40
+        - [ 1.00,  0.40, -0.20, -0.35, -0.40]
+        - [ 0.40,  1.00,  0.05, -0.25, -0.20]
+        - [-0.20,  0.05,  1.00,  0.20,  0.30]
+        - [-0.35, -0.25,  0.20,  1.00,  0.35]
+        - [-0.40, -0.20,  0.30,  0.35,  1.00]
       tightening_stress:
-        corr_appr_rent_growth: 0.55
-        corr_appr_loan_rate: -0.45
-        corr_appr_vacancy: -0.55
-        corr_appr_exit_discount: -0.60
+        - [ 1.00,  0.55, -0.45, -0.55, -0.60]
+        - [ 0.55,  1.00, -0.10, -0.40, -0.35]
+        - [-0.45, -0.10,  1.00,  0.35,  0.45]
+        - [-0.55, -0.40,  0.35,  1.00,  0.50]
+        - [-0.60, -0.35,  0.45,  0.50,  1.00]
     prohibited_raw_nhb_repo_corr: 0.795
     prohibited_flag: "COVID_REGIME_CONFOUNDED_NEVER_USE"
-  unit: pearson_correlation
+  unit: pearson_correlation_matrix
   source: ASSUMPTION
   confidence: low
   override_allowed: true
   notes: >-
+    Full symmetric positive semi-definite (PSD) 5x5 correlation matrices replace the earlier star grid.
     No multi-cycle micro-market dataset exists to estimate structural joint correlations.
     Raw NHB Pune YoY vs. Repo correlation (0.795) is COVID-regime confounded and MUST NEVER be used.
 

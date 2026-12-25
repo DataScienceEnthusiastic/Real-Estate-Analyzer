@@ -42,22 +42,29 @@ def _package_versions() -> dict[str, str]:
     return versions
 
 
-def compute_ar1_neff(n: int, rho: float) -> dict[str, float]:
-    """Computes Bartlett AR(1)-adjusted effective sample sizes and lag-1 autocorrelation SE."""
+def compute_ar1_neff(n: int, rho: float, sigma: Optional[float] = None) -> dict[str, float]:
+    """Computes Bartlett AR(1)-adjusted effective sample sizes, rho SE, and optional mean SE."""
     if n <= 1 or not np.isfinite(rho):
         return {
             "n_eff_mean": float("nan"),
             "n_eff_var": float("nan"),
-            "se_ar": float("nan"),
+            "se_rho": float("nan"),
+            "se_mean_ar_pct": float("nan"),
         }
     rho_c = float(np.clip(rho, -0.9999, 0.9999))
     n_eff_mean = float(n) * (1.0 - rho_c) / (1.0 + rho_c)
     n_eff_var = float(n) * (1.0 - rho_c * rho_c) / (1.0 + rho_c * rho_c)
-    se_ar = math.sqrt(max(0.0, 1.0 - rho_c * rho_c) / float(n))
+    se_rho = math.sqrt(max(0.0, 1.0 - rho_c * rho_c) / float(n))
+    se_mean_ar_pct = (
+        float(sigma) / math.sqrt(n_eff_mean)
+        if sigma is not None and np.isfinite(sigma) and n_eff_mean > 0.0
+        else float("nan")
+    )
     return {
         "n_eff_mean": float(n_eff_mean),
         "n_eff_var": float(n_eff_var),
-        "se_ar": float(se_ar),
+        "se_rho": float(se_rho),
+        "se_mean_ar_pct": float(se_mean_ar_pct),
     }
 
 
@@ -201,6 +208,38 @@ def _load_7_segments_dfs(data_dir: Optional[str | Path] = None) -> dict[str, tup
     }
 
 
+def _segment_estimand_info(seg_name: str, df: pd.DataFrame) -> dict[str, Any]:
+    obs_counts = (
+        df["observation_type"].value_counts(dropna=False).to_dict()
+        if "observation_type" in df.columns
+        else {}
+    )
+    n_listing = int(obs_counts.get("VERIFIED_LISTING", 0))
+    n_registered = int(obs_counts.get("REGISTERED_TRANSACTION", 0))
+    if seg_name in {"Flats_SALE_recent", "Flats_RENT"}:
+        estimand_label = "ASKING_PLUS_RECENT_REGISTERED_MIXTURE"
+        value_basis = "LOG_PRICE_PER_SQFT_MIXTURE"
+    elif seg_name == "Houses_SALE_total":
+        estimand_label = "LOG_TOTAL_PRICE_INR_NOT_PER_SQFT"
+        value_basis = "LOG_TOTAL_PRICE_INR_NOT_PER_SQFT"
+    elif seg_name == "Houses_SALE_builtup_ppsf":
+        estimand_label = "VERIFIED_LISTING_COMMON_BASIS_BUILTUP_PPSF"
+        value_basis = "LOG_PRICE_PER_SQFT_BUILTUP_ONLY"
+    elif seg_name == "Houses_SALE_plot_ppsf":
+        estimand_label = "VERIFIED_LISTING_COMMON_BASIS_PLOT_PPSF"
+        value_basis = "LOG_PRICE_PER_SQFT_PLOT_ONLY"
+    else:
+        estimand_label = "VERIFIED_LISTING_LOG_UNIT_VALUE"
+        value_basis = "LOG_UNIT_VALUE_PER_SQFT"
+    return {
+        "estimand_label": estimand_label,
+        "value_basis": value_basis,
+        "n_total": int(len(df)),
+        "n_verified_listing": n_listing,
+        "n_registered_transaction": n_registered,
+    }
+
+
 def fit_dl_eb_variance_decomposition(
     data_dir: Optional[str | Path] = None,
 ) -> tuple[dict[str, Any], pd.DataFrame]:
@@ -211,10 +250,14 @@ def fit_dl_eb_variance_decomposition(
 
     for seg_name, (df, value_col) in segments.items():
         params, shrunk_df = eb_shrink(df, group_col="locality_name", value_col=value_col, log_transform=True)
+        est = _segment_estimand_info(seg_name, df)
+        params.update(est)
         seg_summaries[seg_name] = params
         for r in shrunk_df.itertuples():
             rows.append({
                 "segment": seg_name,
+                "estimand_label": est["estimand_label"],
+                "value_basis": est["value_basis"],
                 "locality_name": r.locality_name,
                 "n_local": int(r.n_train),
                 "raw_log_mean": float(r.raw_group_mean),
@@ -236,93 +279,211 @@ def fit_dl_eb_variance_decomposition(
     return seg_summaries, pd.DataFrame(rows)
 
 
+def _compute_single_yield_basis(
+    sale_df: pd.DataFrame,
+    rent_df: pd.DataFrame,
+    sale_val_col: str,
+    rent_val_col: str,
+    annual_mult: float,
+    asset: str,
+    basis_detail: str,
+) -> tuple[dict[str, Any], pd.DataFrame]:
+    s_work = sale_df[["locality_name", "pincode", "pune_zone"]].copy()
+    s_work["lp"] = np.log(pd.to_numeric(sale_df[sale_val_col], errors="coerce").where(lambda x: x > 0))
+    s_work = s_work.dropna(subset=["lp"])
+
+    r_work = rent_df[["locality_name", "pincode", "pune_zone"]].copy()
+    r_work["lr"] = np.log(pd.to_numeric(rent_df[rent_val_col], errors="coerce").where(lambda x: x > 0))
+    r_work = r_work.dropna(subset=["lr"])
+
+    s_grp = s_work.groupby(["locality_name", "pincode", "pune_zone"], as_index=False).agg(
+        n_sale=("lp", "count"),
+        mean_lp=("lp", "mean"),
+        var_lp=("lp", lambda s: float(np.var(s, ddof=1)) if len(s) >= 2 else np.nan),
+    )
+    r_grp = r_work.groupby(["locality_name", "pincode", "pune_zone"], as_index=False).agg(
+        n_rent=("lr", "count"),
+        mean_lr=("lr", "mean"),
+        var_lr=("lr", lambda s: float(np.var(s, ddof=1)) if len(s) >= 2 else np.nan),
+    )
+
+    s_multi = s_grp[s_grp["n_sale"] >= 2]
+    r_multi = r_grp[r_grp["n_rent"] >= 2]
+    s2_sale_pool = float(np.sum((s_multi["n_sale"] - 1.0) * s_multi["var_lp"]) / np.sum(s_multi["n_sale"] - 1.0))
+    s2_rent_pool = float(np.sum((r_multi["n_rent"] - 1.0) * r_multi["var_lr"]) / np.sum(r_multi["n_rent"] - 1.0))
+
+    paired = s_grp.merge(r_grp, on=["locality_name", "pincode", "pune_zone"], how="inner")
+    y_raw = math.log(annual_mult) + paired["mean_lr"].to_numpy(dtype=np.float64) - paired["mean_lp"].to_numpy(dtype=np.float64)
+    v_pooled = (s2_sale_pool / paired["n_sale"].to_numpy(dtype=np.float64)) + (s2_rent_pool / paired["n_rent"].to_numpy(dtype=np.float64))
+    var_lp_loc = paired["var_lp"].fillna(s2_sale_pool).to_numpy(dtype=np.float64)
+    var_lr_loc = paired["var_lr"].fillna(s2_rent_pool).to_numpy(dtype=np.float64)
+    v_local = (var_lp_loc / paired["n_sale"].to_numpy(dtype=np.float64)) + (var_lr_loc / paired["n_rent"].to_numpy(dtype=np.float64))
+
+    dl_pool = _dersimonian_laird_fit(y_raw, v_pooled)
+    dl_loc = _dersimonian_laird_fit(y_raw, v_local)
+
+    paired["asset"] = asset
+    paired["raw_log_yield"] = y_raw
+    paired["raw_implied_yield_pct"] = np.exp(y_raw) * 100.0
+    paired["var_pooled_delta"] = v_pooled
+    paired["var_local_delta"] = v_local
+    paired["eb_weight_pooled"] = dl_pool["weights"]
+    paired["eb_yield_pct_pooled_var"] = np.exp(dl_pool["shrunk_means"]) * 100.0
+    paired["eb_weight_local"] = dl_loc["weights"]
+    paired["eb_yield_pct_locality_var"] = np.exp(dl_loc["shrunk_means"]) * 100.0
+    paired["yield_basis"] = YIELD_BASIS_LABEL
+    paired["yield_basis_detail"] = basis_detail
+    paired["primary_variance_estimator"] = "POOLED_WITHIN_LOCALITY"
+    paired["sensitivity_variance_estimator"] = "LOCALITY_SPECIFIC"
+    paired["cv_policy"] = CV_LEAKAGE_POLICY
+
+    summary = {
+        "n_localities": int(len(paired)),
+        "n_sale_rows": int(len(s_work)),
+        "n_rent_rows": int(len(r_work)),
+        "s2_sale_pool": s2_sale_pool,
+        "s2_rent_pool": s2_rent_pool,
+        "raw_median_yield_pct": float(paired["raw_implied_yield_pct"].median()),
+        "pooled_var_dl": {
+            "estimator_role": "PRIMARY",
+            "tau2": float(dl_pool["tau2_dl"]),
+            "tau": math.sqrt(float(dl_pool["tau2_dl"])),
+            "mu_re_pct": float(math.exp(dl_pool["mu_re"]) * 100.0),
+            "median_eb_yield_pct": float(paired["eb_yield_pct_pooled_var"].median()),
+        },
+        "locality_var_dl": {
+            "estimator_role": "SENSITIVITY",
+            "tau2": float(dl_loc["tau2_dl"]),
+            "tau": math.sqrt(float(dl_loc["tau2_dl"])),
+            "mu_re_pct": float(math.exp(dl_loc["mu_re"]) * 100.0),
+            "median_eb_yield_pct": float(paired["eb_yield_pct_locality_var"].median()),
+        },
+        "yield_basis": YIELD_BASIS_LABEL,
+        "yield_basis_detail": basis_detail,
+        "primary_variance_estimator": "POOLED_WITHIN_LOCALITY",
+        "sensitivity_variance_estimator": "LOCALITY_SPECIFIC",
+    }
+    return summary, paired
+
+
 def compute_eb_log_yield(
     data_dir: Optional[str | Path] = None,
 ) -> tuple[dict[str, Any], pd.DataFrame]:
     """
-    Computes Empirical Bayes log-implied annual yield across Flats, Shops, and Houses
-    under BOTH pooled within-locality variance AND locality-specific variance.
-    Explicitly labeled IMPLIED / ecological (not property-level paired).
+    Computes Empirical Bayes log-implied annual yield across Flats, Shops, and Houses.
+    - Flats & Shops PRIMARY: monthly rent/sqft * 12 vs sale price/sqft; sensitivity on total annual ratio.
+    - Houses PRIMARY: common-basis log(annual_rent_inr) - log(price_inr) to eliminate mixed plot/built-up
+      area bases; sensitivities on built-up-only ppsf and legacy mixed target_price_per_sqft.
+    Pooled-variance DL is PRIMARY; locality-specific variance DL is SENSITIVITY.
     """
     all_rows: list[dict[str, Any]] = []
     summaries: dict[str, Any] = {}
+    basis_sensitivity: list[dict[str, Any]] = []
 
     for asset in ("flats", "shops", "houses"):
         sale_df = load_asset_model_ready(asset, side="SALE", exclude_stale_deeds=True, exclude_undated_registered=(asset == "flats"), data_dir=data_dir)
         rent_df = load_asset_model_ready(asset, side="RENT", exclude_stale_deeds=True, exclude_undated_registered=(asset == "flats"), data_dir=data_dir)
 
-        s_work = sale_df[["locality_name", "pincode", "pune_zone", "target_price_per_sqft"]].copy()
-        s_work["lp"] = np.log(pd.to_numeric(s_work["target_price_per_sqft"], errors="coerce").where(lambda x: x > 0))
-        s_work = s_work.dropna(subset=["lp"])
+        if asset == "houses":
+            # Common basis primary: total annual rent vs total price (avoids mixed PLOT vs BUILTUP area bases)
+            primary_sum, primary_df = _compute_single_yield_basis(
+                sale_df, rent_df, "price_inr", "annual_rent_inr", 1.0, asset,
+                "LOG_TOTAL_ANNUAL_RENT_TO_TOTAL_PRICE_COMMON_BASIS",
+            )
+            summaries[asset] = primary_sum
+            basis_sensitivity.append({
+                "asset": asset,
+                "basis": "total_annual_ratio (PRIMARY)",
+                "n_loc": primary_sum["n_localities"],
+                "n_sale": primary_sum["n_sale_rows"],
+                "n_rent": primary_sum["n_rent_rows"],
+                "raw_median_pct": primary_sum["raw_median_yield_pct"],
+                "eb_pooled_median_pct": primary_sum["pooled_var_dl"]["median_eb_yield_pct"],
+                "mu_re_pct": primary_sum["pooled_var_dl"]["mu_re_pct"],
+                "tau": primary_sum["pooled_var_dl"]["tau"],
+            })
 
-        r_work = rent_df[["locality_name", "pincode", "pune_zone", "target_price_per_sqft"]].copy()
-        r_work["lr"] = np.log(pd.to_numeric(r_work["target_price_per_sqft"], errors="coerce").where(lambda x: x > 0))
-        r_work = r_work.dropna(subset=["lr"])
+            # Built-up-only common-basis sensitivity
+            hs_bu = sale_df[pd.to_numeric(sale_df["builtup_area_sqft"], errors="coerce") > 0].copy()
+            hr_bu = rent_df[pd.to_numeric(rent_df["builtup_area_sqft"], errors="coerce") > 0].copy()
+            hs_bu["bu_ppsf"] = pd.to_numeric(hs_bu["price_inr"], errors="coerce") / pd.to_numeric(hs_bu["builtup_area_sqft"], errors="coerce")
+            hr_bu["bu_rpsf_mo"] = pd.to_numeric(hr_bu["annual_rent_inr"], errors="coerce") / 12.0 / pd.to_numeric(hr_bu["builtup_area_sqft"], errors="coerce")
+            bu_sum, _ = _compute_single_yield_basis(
+                hs_bu, hr_bu, "bu_ppsf", "bu_rpsf_mo", 12.0, asset,
+                "BUILTUP_AREA_ONLY_PPSF_COMMON_BASIS",
+            )
+            basis_sensitivity.append({
+                "asset": asset,
+                "basis": "builtup_only_ppsf (SENSITIVITY)",
+                "n_loc": bu_sum["n_localities"],
+                "n_sale": bu_sum["n_sale_rows"],
+                "n_rent": bu_sum["n_rent_rows"],
+                "raw_median_pct": bu_sum["raw_median_yield_pct"],
+                "eb_pooled_median_pct": bu_sum["pooled_var_dl"]["median_eb_yield_pct"],
+                "mu_re_pct": bu_sum["pooled_var_dl"]["mu_re_pct"],
+                "tau": bu_sum["pooled_var_dl"]["tau"],
+            })
 
-        s_grp = s_work.groupby(["locality_name", "pincode", "pune_zone"], as_index=False).agg(
-            n_sale=("lp", "count"),
-            mean_lp=("lp", "mean"),
-            var_lp=("lp", lambda s: float(np.var(s, ddof=1)) if len(s) >= 2 else np.nan),
-        )
-        r_grp = r_work.groupby(["locality_name", "pincode", "pune_zone"], as_index=False).agg(
-            n_rent=("lr", "count"),
-            mean_lr=("lr", "mean"),
-            var_lr=("lr", lambda s: float(np.var(s, ddof=1)) if len(s) >= 2 else np.nan),
-        )
+            # Legacy mixed target_price_per_sqft for audit traceability only
+            mix_sum, _ = _compute_single_yield_basis(
+                sale_df, rent_df, "target_price_per_sqft", "target_price_per_sqft", 12.0, asset,
+                "LEGACY_MIXED_PLOT_VS_BUILTUP_PPSF_DO_NOT_USE",
+            )
+            basis_sensitivity.append({
+                "asset": asset,
+                "basis": "mixed_target_ppsf (LEGACY_WARNING)",
+                "n_loc": mix_sum["n_localities"],
+                "n_sale": mix_sum["n_sale_rows"],
+                "n_rent": mix_sum["n_rent_rows"],
+                "raw_median_pct": mix_sum["raw_median_yield_pct"],
+                "eb_pooled_median_pct": mix_sum["pooled_var_dl"]["median_eb_yield_pct"],
+                "mu_re_pct": mix_sum["pooled_var_dl"]["mu_re_pct"],
+                "tau": mix_sum["pooled_var_dl"]["tau"],
+            })
+        else:
+            primary_sum, primary_df = _compute_single_yield_basis(
+                sale_df, rent_df, "target_price_per_sqft", "target_price_per_sqft", 12.0, asset,
+                "PPSF_MONTHLY_X12_VS_SALE_PPSF",
+            )
+            summaries[asset] = primary_sum
+            basis_sensitivity.append({
+                "asset": asset,
+                "basis": "ppsf_monthly_x12 (PRIMARY)",
+                "n_loc": primary_sum["n_localities"],
+                "n_sale": primary_sum["n_sale_rows"],
+                "n_rent": primary_sum["n_rent_rows"],
+                "raw_median_pct": primary_sum["raw_median_yield_pct"],
+                "eb_pooled_median_pct": primary_sum["pooled_var_dl"]["median_eb_yield_pct"],
+                "mu_re_pct": primary_sum["pooled_var_dl"]["mu_re_pct"],
+                "tau": primary_sum["pooled_var_dl"]["tau"],
+            })
 
-        # Pooled within-locality log variances
-        s_multi = s_grp[s_grp["n_sale"] >= 2]
-        r_multi = r_grp[r_grp["n_rent"] >= 2]
-        s2_sale_pool = float(np.sum((s_multi["n_sale"] - 1.0) * s_multi["var_lp"]) / np.sum(s_multi["n_sale"] - 1.0))
-        s2_rent_pool = float(np.sum((r_multi["n_rent"] - 1.0) * r_multi["var_lr"]) / np.sum(r_multi["n_rent"] - 1.0))
+            tot_sum, _ = _compute_single_yield_basis(
+                sale_df, rent_df, "price_inr", "annual_rent_inr", 1.0, asset,
+                "LOG_TOTAL_ANNUAL_RENT_TO_TOTAL_PRICE",
+            )
+            basis_sensitivity.append({
+                "asset": asset,
+                "basis": "total_annual_ratio (SENSITIVITY)",
+                "n_loc": tot_sum["n_localities"],
+                "n_sale": tot_sum["n_sale_rows"],
+                "n_rent": tot_sum["n_rent_rows"],
+                "raw_median_pct": tot_sum["raw_median_yield_pct"],
+                "eb_pooled_median_pct": tot_sum["pooled_var_dl"]["median_eb_yield_pct"],
+                "mu_re_pct": tot_sum["pooled_var_dl"]["mu_re_pct"],
+                "tau": tot_sum["pooled_var_dl"]["tau"],
+            })
 
-        paired = s_grp.merge(r_grp, on=["locality_name", "pincode", "pune_zone"], how="inner")
-        y_raw = math.log(12.0) + paired["mean_lr"].to_numpy(dtype=np.float64) - paired["mean_lp"].to_numpy(dtype=np.float64)
-        v_pooled = (s2_sale_pool / paired["n_sale"].to_numpy(dtype=np.float64)) + (s2_rent_pool / paired["n_rent"].to_numpy(dtype=np.float64))
-        var_lp_loc = paired["var_lp"].fillna(s2_sale_pool).to_numpy(dtype=np.float64)
-        var_lr_loc = paired["var_lr"].fillna(s2_rent_pool).to_numpy(dtype=np.float64)
-        v_local = (var_lp_loc / paired["n_sale"].to_numpy(dtype=np.float64)) + (var_lr_loc / paired["n_rent"].to_numpy(dtype=np.float64))
-
-        dl_pool = _dersimonian_laird_fit(y_raw, v_pooled)
-        dl_loc = _dersimonian_laird_fit(y_raw, v_local)
-
-        paired["asset"] = asset
-        paired["raw_log_yield"] = y_raw
-        paired["raw_implied_yield_pct"] = np.exp(y_raw) * 100.0
-        paired["var_pooled_delta"] = v_pooled
-        paired["var_local_delta"] = v_local
-        paired["eb_weight_pooled"] = dl_pool["weights"]
-        paired["eb_yield_pct_pooled_var"] = np.exp(dl_pool["shrunk_means"]) * 100.0
-        paired["eb_weight_local"] = dl_loc["weights"]
-        paired["eb_yield_pct_locality_var"] = np.exp(dl_loc["shrunk_means"]) * 100.0
-        paired["yield_basis"] = YIELD_BASIS_LABEL
-        paired["cv_policy"] = CV_LEAKAGE_POLICY
-
-        summaries[asset] = {
-            "n_localities": int(len(paired)),
-            "s2_sale_pool": s2_sale_pool,
-            "s2_rent_pool": s2_rent_pool,
-            "pooled_var_dl": {
-                "tau2": float(dl_pool["tau2_dl"]),
-                "tau": math.sqrt(float(dl_pool["tau2_dl"])),
-                "mu_re_pct": float(math.exp(dl_pool["mu_re"]) * 100.0),
-                "median_eb_yield_pct": float(paired["eb_yield_pct_pooled_var"].median()),
-            },
-            "locality_var_dl": {
-                "tau2": float(dl_loc["tau2_dl"]),
-                "tau": math.sqrt(float(dl_loc["tau2_dl"])),
-                "mu_re_pct": float(math.exp(dl_loc["mu_re"]) * 100.0),
-                "median_eb_yield_pct": float(paired["eb_yield_pct_locality_var"].median()),
-            },
-            "yield_basis": YIELD_BASIS_LABEL,
-        }
-        all_rows.append(paired[[
+        all_rows.append(primary_df[[
             "asset", "pincode", "locality_name", "pune_zone", "n_sale", "n_rent",
             "raw_implied_yield_pct", "var_pooled_delta", "eb_weight_pooled", "eb_yield_pct_pooled_var",
-            "var_local_delta", "eb_weight_local", "eb_yield_pct_locality_var", "yield_basis", "cv_policy",
+            "var_local_delta", "eb_weight_local", "eb_yield_pct_locality_var",
+            "yield_basis", "yield_basis_detail",
+            "primary_variance_estimator", "sensitivity_variance_estimator", "cv_policy",
         ]])
 
     yield_df = pd.concat(all_rows, ignore_index=True)
+    summaries["basis_sensitivity"] = basis_sensitivity
 
     # Pre-leased shop benchmark comparison (n=63)
     shops_all = load_asset_model_ready("shops", data_dir=data_dir)
@@ -351,12 +512,24 @@ def compute_eb_log_yield(
 def compute_within_locality_dispersion(
     data_dir: Optional[str | Path] = None,
 ) -> tuple[dict[str, Any], pd.DataFrame]:
-    """Computes log-SD and MAD-scaled dispersion from 10-13 ONLY (supersedes V1 pipe)."""
+    """Computes log-SD and MAD-scaled dispersion from 10-13 ONLY (supersedes V1 pipe).
+    Includes explicit common-basis per-sqft dispersion rows for Houses SALE alongside
+    total-price Houses_SALE_total (labeled LOG_TOTAL_PRICE_INR_NOT_PER_SQFT).
+    """
     segments = _load_7_segments_dfs(data_dir)
+    hs_df = segments["Houses_SALE_total"][0]
+    hs_bu = hs_df[pd.to_numeric(hs_df["builtup_area_sqft"], errors="coerce") > 0].copy()
+    hs_bu["price_per_sqft_builtup_calc"] = pd.to_numeric(hs_bu["price_inr"], errors="coerce") / pd.to_numeric(hs_bu["builtup_area_sqft"], errors="coerce")
+    hs_pl = hs_df[pd.to_numeric(hs_df["plot_area_sqft"], errors="coerce") > 0].copy()
+    hs_pl["price_per_sqft_plot_calc"] = pd.to_numeric(hs_pl["price_inr"], errors="coerce") / pd.to_numeric(hs_pl["plot_area_sqft"], errors="coerce")
+    segments["Houses_SALE_builtup_ppsf"] = (hs_bu, "price_per_sqft_builtup_calc")
+    segments["Houses_SALE_plot_ppsf"] = (hs_pl, "price_per_sqft_plot_calc")
+
     rows: list[dict[str, Any]] = []
     seg_summary: dict[str, Any] = {}
 
     for seg_name, (df, value_col) in segments.items():
+        est = _segment_estimand_info(seg_name, df)
         work = df[["locality_name", value_col]].copy()
         work["val"] = pd.to_numeric(work[value_col], errors="coerce").where(lambda x: x > 0)
         work = work.dropna(subset=["val"])
@@ -377,6 +550,7 @@ def compute_within_locality_dispersion(
             seg_mads.append(log_mad_scaled)
             rows.append({
                 "segment": seg_name,
+                "value_basis": est["value_basis"],
                 "locality_name": loc_name,
                 "n": int(len(grp)),
                 "log_mean": float(np.mean(ly)),
@@ -388,6 +562,8 @@ def compute_within_locality_dispersion(
 
         seg_summary[seg_name] = {
             "n_localities_ge2": int(len(seg_sds)),
+            "n_obs": int(len(work)),
+            "value_basis": est["value_basis"],
             "median_log_sd": float(np.median(seg_sds)) if seg_sds else None,
             "p25_log_sd": float(np.quantile(seg_sds, 0.25)) if seg_sds else None,
             "p75_log_sd": float(np.quantile(seg_sds, 0.75)) if seg_sds else None,
@@ -480,31 +656,102 @@ def harden_phase1_distribution_audit(
     return records
 
 
-def _compute_macro_neff_summary(data_dir: Optional[str | Path] = None) -> dict[str, Any]:
-    m = load_macro_quarterly(data_dir)
-    seg2 = m[m["nhb_segment_id"] == 2] if "nhb_segment_id" in m.columns else m
+def compute_macro_volatility_methods(
+    data_dir: Optional[str | Path] = None,
+) -> tuple[dict[str, Any], pd.DataFrame]:
+    """
+    Computes macro corridor volatility diagnostics across three methods:
+    1) Overlapping 4Q YoY SD (descriptive only, NOT i.i.d. annual volatility).
+    2) Non-overlapping annual YoY SD across 4 quarterly offsets (with n per offset).
+    3) AR(1)-adjusted 4Q-sum SD from quarterly log increments:
+       sd_q * sqrt(4 + 6*rho_q + 4*rho_q^2 + 2*rho_q^3).
+    Naive `sd_q * sqrt(4)` annualization is intentionally removed.
+    """
+    m = load_macro_quarterly(data_dir).sort_values("year_quarter")
+    seg2 = m[m["nhb_segment_id"] == 2].sort_values("year_quarter") if "nhb_segment_id" in m.columns else m
     out: dict[str, Any] = {}
-    for key, df_s, yoy_col, lvl_col in (
-        ("nhb_pune", seg2, "nhb_pune_hpi_assessment_yoy_pct", "nhb_pune_hpi_assessment"),
-        ("nhb_pcmc", seg2, "nhb_pcmc_hpi_assessment_yoy_pct", "nhb_pcmc_hpi_assessment"),
-        ("nhb_chakan", seg2, "nhb_chakan_hpi_assessment_yoy_pct", "nhb_chakan_hpi_assessment"),
-        ("rbi_pune", m, "rbi_pune_hpi_yoy_pct", "rbi_pune_hpi"),
-    ):
-        y = pd.to_numeric(df_s[yoy_col], errors="coerce").dropna().to_numpy(dtype=np.float64)
-        ar1 = float(np.corrcoef(y[:-1], y[1:])[0, 1]) if len(y) >= 3 else float("nan")
-        neff = compute_ar1_neff(len(y), ar1)
+    rows: list[dict[str, Any]] = []
+
+    specs = (
+        ("nhb_pune", seg2, "nhb_pune_hpi_assessment_yoy_pct", "nhb_pune_hpi_assessment", "nhb_segment_id == 2"),
+        ("nhb_pcmc", seg2, "nhb_pcmc_hpi_assessment_yoy_pct", "nhb_pcmc_hpi_assessment", "nhb_segment_id == 2"),
+        ("nhb_chakan", seg2, "nhb_chakan_hpi_assessment_yoy_pct", "nhb_chakan_hpi_assessment", "nhb_segment_id == 2"),
+        ("rbi_pune", m, "rbi_pune_hpi_yoy_pct", "rbi_pune_hpi", "continuous_all_quarters"),
+    )
+    for key, df_s, yoy_col, lvl_col, scope_base in specs:
+        y_ser = pd.to_numeric(df_s[yoy_col], errors="coerce").dropna()
+        qs = df_s.loc[y_ser.index, "year_quarter"].astype(str).tolist()
+        y = y_ser.to_numpy(dtype=np.float64)
+        n_yoy = int(len(y))
+        mu_yoy = float(np.mean(y))
+        sigma_yoy = float(np.std(y, ddof=1))
+        ar1_yoy = float(np.corrcoef(y[:-1], y[1:])[0, 1]) if n_yoy >= 3 else float("nan")
+        neff = compute_ar1_neff(n_yoy, ar1_yoy, sigma=sigma_yoy)
+
+        # Verify consecutive quarterly spacing before taking offset::4 slices
+        q_idx = [int(q.split("-Q")[0]) * 4 + int(q.split("-Q")[1]) for q in qs]
+        if any(diff != 1 for diff in np.diff(q_idx)):
+            raise ValueError(f"Non-consecutive quarters detected in {key}: {qs}")
+
+        offset_ns: list[int] = []
+        offset_sds: list[float] = []
+        for offset in range(4):
+            sub = y[offset::4]
+            offset_ns.append(int(len(sub)))
+            offset_sds.append(float(np.std(sub, ddof=1)) if len(sub) >= 2 else float("nan"))
+        valid_sds = [s for s in offset_sds if np.isfinite(s)]
+        min_offset_n = min(offset_ns) if offset_ns else 0
+        stability_flag = "UNSTABLE_TINY_OFFSET_N" if min_offset_n < 5 else "STABLE_DESCRIPTIVE"
+
         lv = pd.to_numeric(df_s[lvl_col], errors="coerce").dropna().to_numpy(dtype=np.float64)
-        dlog = np.diff(np.log(lv)) * 100.0 if len(lv) >= 2 else np.array([])
-        out[key] = {
-            "n_yoy": int(len(y)),
-            "mu_yoy_pct": float(np.mean(y)),
-            "sigma_yoy_pct": float(np.std(y, ddof=1)),
-            "ar1_yoy": ar1,
+        dlog = np.diff(np.log(lv)) * 100.0 if len(lv) >= 2 else np.array([], dtype=np.float64)
+        sd_q = float(np.std(dlog, ddof=1)) if len(dlog) >= 2 else float("nan")
+        ar1_q = float(np.corrcoef(dlog[:-1], dlog[1:])[0, 1]) if len(dlog) >= 3 else float("nan")
+        if np.isfinite(sd_q) and np.isfinite(ar1_q):
+            var_factor = 4.0 + 6.0 * ar1_q + 4.0 * (ar1_q ** 2) + 2.0 * (ar1_q ** 3)
+            ar1_4q_sum_sd = float(sd_q * math.sqrt(max(0.0, var_factor)))
+        else:
+            var_factor = float("nan")
+            ar1_4q_sum_sd = float("nan")
+
+        scope_label = f"{scope_base} ({qs[0]} to {qs[-1]})" if qs else scope_base
+        rec = {
+            "corridor": key,
+            "segment_scope": scope_label,
+            "n_yoy": n_yoy,
+            "mu_yoy_pct": mu_yoy,
+            "sigma_yoy_pct": sigma_yoy,
+            "overlapping_yoy_sd_pct": sigma_yoy,
+            "non_overlapping_offset_ns": offset_ns,
+            "non_overlapping_offset_sds_pct": offset_sds,
+            "non_overlapping_offset_n_min": int(min_offset_n),
+            "non_overlapping_offset_n_max": int(max(offset_ns)) if offset_ns else 0,
+            "non_overlapping_yoy_sd_min_pct": float(min(valid_sds)) if valid_sds else float("nan"),
+            "non_overlapping_yoy_sd_max_pct": float(max(valid_sds)) if valid_sds else float("nan"),
+            "non_overlapping_stability_flag": stability_flag,
+            "ar1_yoy": ar1_yoy,
             "n_eff_mean": neff["n_eff_mean"],
             "n_eff_var": neff["n_eff_var"],
-            "se_ar": neff["se_ar"],
-            "dlog_annualized_sd_pct": float(np.std(dlog, ddof=1) * 2.0) if len(dlog) >= 2 else float("nan"),
+            "se_rho": neff["se_rho"],
+            "se_mean_ar_pct": neff["se_mean_ar_pct"],
+            "dlog_n": int(len(dlog)),
+            "sd_q_pct": sd_q,
+            "ar1_q": ar1_q,
+            "ar1_4q_sum_var_factor": float(var_factor),
+            "ar1_4q_sum_sd_pct": ar1_4q_sum_sd,
         }
+        out[key] = rec
+        rows.append({
+            **{k: v for k, v in rec.items() if k not in {"non_overlapping_offset_ns", "non_overlapping_offset_sds_pct"}},
+            "non_overlapping_offset_ns": ",".join(str(x) for x in offset_ns),
+            "non_overlapping_offset_sds_pct": ",".join(f"{x:.4f}" for x in offset_sds),
+        })
+
+    return out, pd.DataFrame(rows)
+
+
+def _compute_macro_neff_summary(data_dir: Optional[str | Path] = None) -> dict[str, Any]:
+    out, _ = compute_macro_volatility_methods(data_dir)
     return out
 
 
@@ -535,18 +782,21 @@ def _plot_within_dispersion(disp_df: pd.DataFrame, out_path: Path) -> None:
     data_sd = [disp_df.loc[disp_df["segment"] == s, "log_sd"].to_numpy() for s in segs]
     data_mad = [disp_df.loc[disp_df["segment"] == s, "log_mad_scaled"].to_numpy() for s in segs]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 5.2))
-    ax1.boxplot(data_sd, tick_labels=segs, showfliers=True)
+    mpl_ver = tuple(int(p) for p in matplotlib.__version__.split(".")[:2])
+    box_label_kw = {"tick_labels": segs} if mpl_ver >= (3, 9) else {"labels": segs}
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14.5, 5.4))
+    ax1.boxplot(data_sd, showfliers=True, **box_label_kw)
     ax1.set_title("Within-Locality log-SD (10–13 ONLY)", fontsize=10.5, fontweight="bold")
-    ax1.tick_params(axis="x", rotation=28, labelsize=8)
+    ax1.tick_params(axis="x", rotation=32, labelsize=7.5)
     ax1.grid(axis="y", alpha=0.25)
 
-    ax2.boxplot(data_mad, tick_labels=segs, showfliers=True)
+    ax2.boxplot(data_mad, showfliers=True, **box_label_kw)
     ax2.set_title("Within-Locality 1.4826×MAD (10–13 ONLY)", fontsize=10.5, fontweight="bold")
-    ax2.tick_params(axis="x", rotation=28, labelsize=8)
+    ax2.tick_params(axis="x", rotation=32, labelsize=7.5)
     ax2.grid(axis="y", alpha=0.25)
 
-    fig.suptitle("Phase 1.5 — Within-Locality Dispersion Distributions (Supersedes V1 Pipeline)", fontsize=11.5, fontweight="bold")
+    fig.suptitle("Phase 1.5.1 — Within-Locality Dispersion Distributions (incl. Houses Common-Basis ppsf)", fontsize=11.2, fontweight="bold")
     fig.tight_layout(rect=[0, 0, 1, 0.94])
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
@@ -582,10 +832,11 @@ def _render_summary_md(
     diagnostics: list[dict[str, Any]],
 ) -> str:
     lines = [
-        "# Pillar 2 — Phase 1.5: Calibration Priors & Phase 1 Hardening",
+        "# Pillar 2 — Phase 1.5.1: Calibration Priors & Phase 1 Hardening",
         "",
         f"- **Generated (UTC):** `{metadata['generated_at_utc']}`",
         f"- **RNG Seed:** `{metadata['seed']}`",
+        f"- **Packages:** `sklearn={metadata['packages'].get('sklearn')}`, `statsmodels={metadata['packages'].get('statsmodels')}`, `matplotlib={metadata['packages'].get('matplotlib')}`",
         f"- **CV Policy:** `{CV_LEAKAGE_POLICY}` (use fold-safe `eb_shrink()` inside CV loops)",
         "",
         "## Diagnostic Status Table",
@@ -598,12 +849,15 @@ def _render_summary_md(
     lines.extend([
         "",
         "## 1. DerSimonian-Laird EB Variance Decomposition (7 Segments)",
-        "| Segment | Groups | s²_pool | τ²_DL | ICC | s² min–max | s² CV |",
-        "|---|---:|---:|---:|---:|---|---:|",
+        "> **Estimand Note:** `Flats_SALE_recent` and `Flats_RENT` are **`ASKING_PLUS_RECENT_REGISTERED_MIXTURE`** (exact counts below). `Houses_SALE_total` is **log total INR price (`LOG_TOTAL_PRICE_INR_NOT_PER_SQFT`)** — NOT price/sqft.",
+        "",
+        "| Segment | Estimand | Total (List+Reg) | Groups | s²_pool | τ²_DL | ICC | s² min–max | s² CV |",
+        "|---|---|---|---:|---:|---:|---:|---|---:|",
     ])
     for seg, p in eb_summaries.items():
+        mix_str = f"{p['n_total']} ({p['n_verified_listing']}+{p['n_registered_transaction']})"
         lines.append(
-            f"| {seg} | {p['n_groups']} | {p['s2_pool']:.4f} | {p['tau2_dl']:.4f} | {p['icc']:.3f} | "
+            f"| {seg} | `{p['estimand_label']}` | {mix_str} | {p['n_groups']} | {p['s2_pool']:.4f} | {p['tau2_dl']:.4f} | {p['icc']:.3f} | "
             f"{p['within_var_min']:.4f}–{p['within_var_max']:.4f} | {p['within_var_cv']:.2f} |"
         )
 
@@ -612,36 +866,64 @@ def _render_summary_md(
     lines.extend([
         "",
         f"## 2. EB Log-Implied Yield (`{YIELD_BASIS_LABEL}`)",
-        f"- **Aundh Shops Sanity:** raw={aundh.get('raw_implied_yield_pct', float('nan')):.2f}% (n_sale={aundh.get('n_sale')}, n_rent={aundh.get('n_rent')}) → EB (pooled var)={aundh.get('eb_yield_pct_pooled_var', float('nan')):.2f}% (w={aundh.get('eb_weight_pooled', float('nan')):.3f}), EB (locality var)={aundh.get('eb_yield_pct_locality_var', float('nan')):.2f}% (w={aundh.get('eb_weight_local', float('nan')):.3f})",
+        "- **Variance Estimator Role:** Pooled within-locality variance = **`PRIMARY`**; locality-specific variance = **`SENSITIVITY`**.",
+        f"- **Aundh Shops Sanity:** raw={aundh.get('raw_implied_yield_pct', float('nan')):.2f}% (n_sale={aundh.get('n_sale')}, n_rent={aundh.get('n_rent')}) → EB pooled/PRIMARY={aundh.get('eb_yield_pct_pooled_var', float('nan')):.2f}% (w={aundh.get('eb_weight_pooled', float('nan')):.3f}), EB local/SENSITIVITY={aundh.get('eb_yield_pct_locality_var', float('nan')):.2f}% (w={aundh.get('eb_weight_local', float('nan')):.3f})",
         f"- **Pre-leased Shops Benchmark (n={pre.get('n', 0)}):** median={pre.get('median_pct', float('nan')):.2f}%, mean={pre.get('mean_pct', float('nan')):.2f}%",
         "",
-        "| Asset | n_loc | Pooled-var τ | Pooled-var med EB % | Loc-var τ | Loc-var med EB % |",
-        "|---|---:|---:|---:|---:|---:|",
+        "| Asset | Primary Basis | n_loc | Pooled-var (PRIMARY) τ | Pooled-var med EB % | Loc-var (SENSITIVITY) τ | Loc-var med EB % |",
+        "|---|---|---:|---:|---:|---:|---:|",
     ])
     for asset in ("flats", "shops", "houses"):
         ys = yield_summaries[asset]
         lines.append(
-            f"| {asset} | {ys['n_localities']} | {ys['pooled_var_dl']['tau']:.4f} | {ys['pooled_var_dl']['median_eb_yield_pct']:.2f}% | "
+            f"| {asset} | `{ys['yield_basis_detail']}` | {ys['n_localities']} | {ys['pooled_var_dl']['tau']:.4f} | {ys['pooled_var_dl']['median_eb_yield_pct']:.2f}% | "
             f"{ys['locality_var_dl']['tau']:.4f} | {ys['locality_var_dl']['median_eb_yield_pct']:.2f}% |"
         )
 
     lines.extend([
         "",
-        "## 3. Macro Effective Sample Sizes (AR(1)-Adjusted)",
-        "> **Warning:** `sigma_yoy` is the SD of overlapping 4-quarter changes (NOT i.i.d. annual volatility). NHB indices are 4Q moving averages.",
-        "",
-        "| Corridor | n_yoy | mu_yoy % | sigma_yoy % | AR(1) | n_eff_mean | n_eff_var | SE_AR | dlog_ann_sd % |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "### Yield Basis Sensitivity (ppsf vs. Total Annual Ratio)",
+        "| Asset | Basis | n_loc | n_sale | n_rent | Raw med % | EB Pooled med % | μ_RE % | τ |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ])
-    for k, v in macro_neff.items():
+    for row in yield_summaries.get("basis_sensitivity", []):
         lines.append(
-            f"| {k} | {v['n_yoy']} | {v['mu_yoy_pct']:.2f} | {v['sigma_yoy_pct']:.2f} | {v['ar1_yoy']:.3f} | "
-            f"{v['n_eff_mean']:.2f} | {v['n_eff_var']:.2f} | {v['se_ar']:.4f} | {v['dlog_annualized_sd_pct']:.2f} |"
+            f"| {row['asset']} | `{row['basis']}` | {row['n_loc']} | {row['n_sale']} | {row['n_rent']} | "
+            f"{row['raw_median_pct']:.2f}% | {row['eb_pooled_median_pct']:.2f}% | {row['mu_re_pct']:.2f}% | {row['tau']:.4f} |"
         )
 
     lines.extend([
         "",
-        "## 4. Phase 1 Hardening (Student-t df ≤ 100 Cap & KS Effect Size)",
+        "## 3. Macro Volatility Methods & AR(1)-Adjusted Effective Sample Sizes",
+        "> **Warning:** `overlapping_yoy_sd_pct` is the SD of overlapping 4-quarter changes (NOT i.i.d. annual volatility). Naive `sd_q * sqrt(4)` has been **removed**; `ar1_4q_sum_sd_pct` uses the exact AR(1) 4-quarter sum variance factor.",
+        "",
+        "| Corridor | n_yoy | μ_yoy % | Ovlp YoY SD % | Non-Ovlp Range % (n/offset) | Flag | AR(1)_yoy | n_eff_mean | n_eff_var | SE_ρ | SE_mean_AR % | sd_q % | AR(1)_q | AR(1) 4Q-Sum SD % |",
+        "|---|---:|---:|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ])
+    for k, v in macro_neff.items():
+        n_off_str = "/".join(str(x) for x in v["non_overlapping_offset_ns"])
+        lines.append(
+            f"| {k} | {v['n_yoy']} | {v['mu_yoy_pct']:.2f} | {v['overlapping_yoy_sd_pct']:.2f} | "
+            f"{v['non_overlapping_yoy_sd_min_pct']:.2f}–{v['non_overlapping_yoy_sd_max_pct']:.2f} ({n_off_str}) | "
+            f"`{v['non_overlapping_stability_flag']}` | {v['ar1_yoy']:.3f} | {v['n_eff_mean']:.2f} | {v['n_eff_var']:.2f} | "
+            f"{v['se_rho']:.4f} | {v['se_mean_ar_pct']:.2f} | {v['sd_q_pct']:.2f} | {v['ar1_q']:.3f} | {v['ar1_4q_sum_sd_pct']:.2f} |"
+        )
+
+    lines.extend([
+        "",
+        "## 4. Within-Locality Dispersion Summary (10–13 ONLY, incl. Houses Common-Basis ppsf)",
+        "| Segment | Value Basis | n_obs | Localities (n≥2) | med log-SD | med 1.4826×MAD |",
+        "|---|---|---:|---:|---:|---:|",
+    ])
+    for seg_name, ds in disp_summaries.items():
+        lines.append(
+            f"| {seg_name} | `{ds['value_basis']}` | {ds['n_obs']} | {ds['n_localities_ge2']} | "
+            f"{ds['median_log_sd']:.4f} | {ds['median_log_mad_scaled']:.4f} |"
+        )
+
+    lines.extend([
+        "",
+        "## 5. Phase 1 Hardening (Student-t df ≤ 100 Cap & KS Effect Size)",
         f"- Phase 1 convergence flag renamed strictly to **`optimizer-convergence-not-adequacy`**.",
         f"- Phase 1 yield `k`-grid sensitivity marked strictly **`{K_GRID_POLICY}`**.",
         "",
@@ -673,12 +955,13 @@ def run_phase1_5_calibration(
     yield_summaries, yield_df = compute_eb_log_yield(data_dir)
     disp_summaries, disp_df = compute_within_locality_dispersion(data_dir)
     hardened_dist = harden_phase1_distribution_audit(data_dir)
-    macro_neff = _compute_macro_neff_summary(data_dir)
+    macro_neff, macro_vol_df = compute_macro_volatility_methods(data_dir)
 
     # Save CSV artifacts
     eb_df.to_csv(out_path / "01_eb_variance_decomposition.csv", index=False)
     yield_df.to_csv(out_path / "02_eb_log_yield.csv", index=False)
     disp_df.to_csv(out_path / "03_within_locality_dispersion.csv", index=False)
+    macro_vol_df.to_csv(out_path / "04_macro_volatility_methods.csv", index=False)
 
     # Save plots
     _plot_eb_yield_shrinkage(
@@ -730,9 +1013,37 @@ def run_phase1_5_calibration(
             "check": "NHB macro effective sample size warning",
             "status": "WARN",
             "metric": (
-                f"n_eff_mean: Pune={macro_neff['nhb_pune']['n_eff_mean']:.2f}, "
-                f"PCMC={macro_neff['nhb_pcmc']['n_eff_mean']:.2f}, "
-                f"Chakan={macro_neff['nhb_chakan']['n_eff_mean']:.2f}"
+                f"n_eff_mean / se_mean_ar_pct: Pune={macro_neff['nhb_pune']['n_eff_mean']:.2f} ({macro_neff['nhb_pune']['se_mean_ar_pct']:.2f}%), "
+                f"PCMC={macro_neff['nhb_pcmc']['n_eff_mean']:.2f} ({macro_neff['nhb_pcmc']['se_mean_ar_pct']:.2f}%), "
+                f"Chakan={macro_neff['nhb_chakan']['n_eff_mean']:.2f} ({macro_neff['nhb_chakan']['se_mean_ar_pct']:.2f}%)"
+            ),
+        },
+        {
+            "check": "RBI non-overlapping annual offset stability",
+            "status": "WARN" if macro_neff["rbi_pune"]["non_overlapping_stability_flag"] == "UNSTABLE_TINY_OFFSET_N" else "PASS",
+            "metric": (
+                f"{macro_neff['rbi_pune']['non_overlapping_stability_flag']}: "
+                f"{macro_neff['rbi_pune']['non_overlapping_yoy_sd_min_pct']:.2f}%–"
+                f"{macro_neff['rbi_pune']['non_overlapping_yoy_sd_max_pct']:.2f}% "
+                f"(n/offset={macro_neff['rbi_pune']['non_overlapping_offset_ns']})"
+            ),
+        },
+        {
+            "check": "Houses implied yield common-basis correction",
+            "status": "PASS",
+            "metric": (
+                f"PRIMARY={yield_summaries['houses']['yield_basis_detail']} "
+                f"(med EB pooled={yield_summaries['houses']['pooled_var_dl']['median_eb_yield_pct']:.2f}%, "
+                f"n_sale={yield_summaries['houses']['n_sale_rows']}, n_rent={yield_summaries['houses']['n_rent_rows']})"
+            ),
+        },
+        {
+            "check": "Flats estimand mixture disclosure",
+            "status": "REPORT",
+            "metric": (
+                f"Flats_SALE_recent={eb_summaries['Flats_SALE_recent']['n_verified_listing']}+{eb_summaries['Flats_SALE_recent']['n_registered_transaction']}, "
+                f"Flats_RENT={eb_summaries['Flats_RENT']['n_verified_listing']}+{eb_summaries['Flats_RENT']['n_registered_transaction']} "
+                f"(ASKING_PLUS_RECENT_REGISTERED_MIXTURE)"
             ),
         },
     ]

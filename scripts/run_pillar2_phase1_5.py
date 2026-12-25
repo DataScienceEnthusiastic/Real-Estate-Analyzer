@@ -25,7 +25,9 @@ def main() -> None:
     )
 
     out_dir = Path(args.output_dir)
-    print(f"Pillar 2 Phase 1.5 completed -> {out_dir.resolve()}")
+    print(f"Pillar 2 Phase 1.5.1 completed -> {out_dir.resolve()}")
+    pkgs = payload.get("metadata", {}).get("packages", {})
+    print(f"Packages: sklearn={pkgs.get('sklearn')}, statsmodels={pkgs.get('statsmodels')}, matplotlib={pkgs.get('matplotlib')}")
     print("\nDiagnostics:")
     for d in payload["diagnostics"]:
         print(f"  [{d['status']}] {d['check']}: {d['metric']}")
