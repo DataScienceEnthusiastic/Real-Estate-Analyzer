@@ -1,6 +1,7 @@
 """Backward-compatible wrapper preserving imports from src.finance_engine."""
 
 from src.engine.acquisition import compute_acquisition_costs
+from src.engine.batch_runner import run_monte_carlo_batch
 from src.engine.benchmarks import compute_liquid_benchmarks
 from src.engine.debt import (
     build_amortization_schedule,
@@ -52,6 +53,7 @@ __all__ = [
     "compute_acquisition_costs",
     "compute_exit_valuation",
     "compute_liquid_benchmarks",
+    "run_monte_carlo_batch",
     "compute_loan_breakdown",
     "compute_operating_cash_flows",
     "compute_rbi_max_ltv",

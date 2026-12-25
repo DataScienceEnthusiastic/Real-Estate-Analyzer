@@ -45,14 +45,50 @@ def validate_investor_profile(profile: InvestorProfile) -> list[ValidationIssue]
     return issues
 
 
+_VALID_ASSET_CLASSES = {"residential_flat", "commercial_shop", "na_plot", "independent_house"}
+
+
 def validate_property_input(property_input: PropertyInput) -> list[ValidationIssue]:
     issues: list[ValidationIssue] = []
+
+    asset_class = getattr(property_input, "asset_class", "residential_flat")
+    if asset_class not in _VALID_ASSET_CLASSES:
+        issues.append(
+            ValidationIssue(
+                "asset_class",
+                "error",
+                f"Invalid asset_class '{asset_class}'. Must be one of: {', '.join(sorted(_VALID_ASSET_CLASSES))}.",
+            )
+        )
+
+    land_share = float(getattr(property_input, "land_value_share_pct", 0.0))
+    if land_share < 0.0 or land_share > 1.0:
+        issues.append(
+            ValidationIssue(
+                "land_value_share_pct",
+                "error",
+                "Land value share must be between 0.0 and 1.0 (0% to 100%).",
+            )
+        )
+
+    struct_depr = float(getattr(property_input, "structure_depreciation_pct", 0.0))
+    if struct_depr < 0.0 or struct_depr > 0.20:
+        issues.append(
+            ValidationIssue(
+                "structure_depreciation_pct",
+                "error",
+                "Structure depreciation rate must be between 0.0 and 0.20 (0% to 20%/yr).",
+            )
+        )
 
     if property_input.agreement_value_inr <= 0:
         issues.append(ValidationIssue("agreement_value_inr", "error", "Agreement value must be greater than zero."))
     if property_input.carpet_area_sqft <= 0:
         issues.append(ValidationIssue("carpet_area_sqft", "error", "Carpet area (sq.ft) must be greater than zero."))
-    if property_input.expected_sba_sqft <= 0:
+    if asset_class == "na_plot":
+        if property_input.expected_sba_sqft < 0:
+            issues.append(ValidationIssue("expected_sba_sqft", "error", "Super built-up area (sq.ft) cannot be negative."))
+    elif property_input.expected_sba_sqft <= 0:
         issues.append(ValidationIssue("expected_sba_sqft", "error", "Super built-up area (sq.ft) must be greater than zero."))
     if property_input.monthly_rent_inr < 0:
         issues.append(ValidationIssue("monthly_rent_inr", "error", "Monthly rent cannot be negative."))
@@ -62,7 +98,8 @@ def validate_property_input(property_input: PropertyInput) -> list[ValidationIss
     # Non-blocking sanity warnings
     if property_input.agreement_value_inr > 0 and property_input.monthly_rent_inr >= 0:
         gross_yield = (property_input.monthly_rent_inr * 12.0) / property_input.agreement_value_inr
-        if gross_yield < 0.015:
+        max_yield_cap = 0.12 if asset_class == "commercial_shop" else 0.08
+        if gross_yield < 0.015 and not (asset_class == "na_plot" and property_input.monthly_rent_inr == 0):
             issues.append(
                 ValidationIssue(
                     "monthly_rent_inr",
@@ -70,12 +107,12 @@ def validate_property_input(property_input: PropertyInput) -> list[ValidationIss
                     f"Weak rental yield: Implied gross yield ({gross_yield * 100:.2f}%) is below 1.5%.",
                 )
             )
-        elif gross_yield > 0.08:
+        elif gross_yield > max_yield_cap:
             issues.append(
                 ValidationIssue(
                     "monthly_rent_inr",
                     "warning",
-                    f"Rent assumption may be unrealistic: Gross yield ({gross_yield * 100:.2f}%) exceeds 8.0%.",
+                    f"Rent assumption may be unrealistic: Gross yield ({gross_yield * 100:.2f}%) exceeds {max_yield_cap * 100:.1f}%.",
                 )
             )
 

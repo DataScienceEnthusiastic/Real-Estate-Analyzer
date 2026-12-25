@@ -1,0 +1,8 @@
+asset,side,n,localities,median_MAPE_%,ridge_no_ASR_MAPE_%,ridge_with_ASR_MAPE_%,ridge_LEAKY_market_to_asr_MAPE_%
+Flats,RENT,503,43,30.1,23.6,22.4,
+Flats,SALE,964,43,36.3,26.3,23.4,13.3
+Shops,RENT,215,43,55.7,50.8,48.0,
+Shops,SALE,342,43,60.8,44.1,45.3,35.6
+Houses,RENT,129,43,45.8,35.8,34.4,
+Houses,SALE,299,43,58.3,46.0,45.2,40.7
+Plots,SALE,445,38,136.2,84.1,86.6,111.3

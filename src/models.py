@@ -45,6 +45,9 @@ class PropertyInput:
     expected_possession_months: int = 24
     brokerage_enabled: bool = True
     sell_brokerage_enabled: bool = True
+    asset_class: str = "residential_flat"  # "residential_flat" | "commercial_shop" | "na_plot" | "independent_house"
+    land_value_share_pct: float = 0.0  # Optional (0.0 to 1.0); used for independent_house land vs. structure split
+    structure_depreciation_pct: float = 0.0  # Optional annual depreciation rate on structure share when independent_house
 
 
 @dataclass
@@ -278,3 +281,18 @@ class LocalityRecommendation:
     appreciation_rate_pct: float
     year_1_monthly_cf_inr: float
     alignment_reasons: list[str] = field(default_factory=list)
+
+
+@dataclass
+class BatchUnderwritingResult:
+    """Vectorized multi-path underwriting outputs for Pillar 2 Monte Carlo simulation."""
+    n_paths: int
+    equity_irr_pct: Any
+    npv_inr: Any
+    terminal_net_equity_inr: Any
+    fd_terminal_wealth_inr: Any
+    nifty_terminal_wealth_inr: Any
+    min_cash_buffer_inr: Any
+    yr3_capital_recovery_ratio: Any
+    all_in_acquisition_cost_inr: Any
+    required_upfront_cash_inr: Any

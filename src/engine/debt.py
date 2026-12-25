@@ -23,9 +23,42 @@ def compute_rbi_max_ltv(
     macro: Optional[dict[str, float]] = None,
     assumptions: Optional[AssumptionRegistry] = None,
     trace: Optional[TraceCollector] = None,
+    asset_class: str = "residential_flat",
 ) -> float:
-    """Computes RBI regulatory LTV cap strictly against agreement value."""
+    """Computes regulatory or lender-proxy maximum LTV strictly against agreement value."""
     reg = get_registry(assumptions)
+    if asset_class == "commercial_shop":
+        ltv_assumption = reg.get("commercial_max_ltv_pct")
+        ltv = float(ltv_assumption.value)
+        if trace is not None:
+            trace.add(
+                output_name="rbi_max_ltv_pct",
+                formula="commercial_max_ltv_pct proxy for commercial property",
+                inputs={"agreement_value_inr": agreement_value_inr, "asset_class": asset_class},
+                result=ltv,
+                assumptions=[ltv_assumption.key],
+                warnings=[
+                    f"Commercial shop LTV uses low-confidence proxy ({ltv*100:.0f}%); verify against lender sanction terms."
+                ],
+            )
+        return ltv
+
+    if asset_class == "na_plot":
+        ltv_assumption = reg.get("plot_max_ltv_pct")
+        ltv = float(ltv_assumption.value)
+        if trace is not None:
+            trace.add(
+                output_name="rbi_max_ltv_pct",
+                formula="plot_max_ltv_pct proxy for NA plot",
+                inputs={"agreement_value_inr": agreement_value_inr, "asset_class": asset_class},
+                result=ltv,
+                assumptions=[ltv_assumption.key],
+                warnings=[
+                    f"NA plot LTV uses low-confidence proxy ({ltv*100:.0f}%); verify against lender sanction terms."
+                ],
+            )
+        return ltv
+
     tier1_cap = float(reg.get_value("rbi_ltv_tier1_cap_inr"))
     tier2_cap = float(reg.get_value("rbi_ltv_tier2_cap_inr"))
     if agreement_value_inr <= tier1_cap:
@@ -39,7 +72,7 @@ def compute_rbi_max_ltv(
         trace.add(
             output_name="rbi_max_ltv_pct",
             formula="tier lookup on agreement_value_inr per RBI LTV circular",
-            inputs={"agreement_value_inr": agreement_value_inr},
+            inputs={"agreement_value_inr": agreement_value_inr, "asset_class": asset_class},
             result=ltv,
             assumptions=["rbi_ltv_tier1_cap_inr", "rbi_ltv_tier2_cap_inr", key_used],
         )
@@ -184,7 +217,13 @@ def compute_loan_breakdown(
     """Calculates borrowing eligibility under RBI caps and generates amortization tables."""
     reg = get_registry(assumptions)
     agreement_val = acquisition.agreement_value_inr
-    rbi_max = compute_rbi_max_ltv(agreement_val, macro=macro, assumptions=reg, trace=trace)
+    rbi_max = compute_rbi_max_ltv(
+        agreement_val,
+        macro=macro,
+        assumptions=reg,
+        trace=trace,
+        asset_class=getattr(property_input, "asset_class", "residential_flat"),
+    )
     effective_ltv = min(financing_input.desired_ltv_pct, rbi_max)
     loan_amount = agreement_val * effective_ltv
     loan_orig_motd = loan_amount * max(0.0, financing_input.loan_origination_and_motd_pct)

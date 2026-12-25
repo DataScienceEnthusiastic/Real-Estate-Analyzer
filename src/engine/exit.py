@@ -5,7 +5,7 @@ from typing import Optional
 from src.assumptions import AssumptionRegistry
 from src.audit.trace import TraceCollector
 from src.engine._shared import get_registry
-from src.engine.operations import _cumulative_appreciation_factor
+from src.engine.operations import _asset_terminal_value, _cumulative_appreciation_factor
 from src.engine.tax import calculate_capital_gains_tax
 from src.models import (
     AcquisitionCostBreakdown,
@@ -36,14 +36,15 @@ def compute_exit_valuation(
     h = financing_input.holding_period_years
     agreement_val = acquisition.agreement_value_inr
 
-    appr_factor_H = _cumulative_appreciation_factor(
+    terminal_gross_val = _asset_terminal_value(
+        agreement_val,
         scenario_appreciation_rate,
         h,
-        mean_revert=financing_input.mean_revert_appreciation_after_yr5,
-        anchor_rate=financing_input.long_term_appreciation_anchor_pct,
-        assumptions=reg,
+        property_input,
+        financing_input,
+        reg,
     )
-    terminal_gross_val = agreement_val * appr_factor_H
+    appr_factor_H = (terminal_gross_val / agreement_val) if agreement_val > 0 else 1.0
     exit_sale_price = terminal_gross_val * (1.0 - scenario_exit_discount_pct)
 
     brok_pct = float(reg.get_value("standard_resale_brokerage_pct"))

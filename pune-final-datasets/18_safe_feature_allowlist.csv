@@ -1,0 +1,125 @@
+file,column,type,usage,notes
+10_flats_model_ready_ONLY.csv,log_area_sqft,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,bhk_numeric,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,floor_ratio,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,building_age_mid_years,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,parking_count,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,dist_operational_metro_km,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,effective_metro_km_after_uc,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,metro_improvement_km_from_uc,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,nearest_it_hub_km,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,dist_shivajinagar_cbd_km,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,dist_pune_airport_km,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,dist_pune_railway_stn_km,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,dist_mumbai_pune_expwy_km,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,dist_nearest_highway_km,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,water_tanker_risk_tier,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,major_hospital_dist_km,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,maharera_lapsed_share,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,maharera_completed_share,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,maharera_risk_score_0_100,numeric,SAFE_X,
+10_flats_model_ready_ONLY.csv,median_reported_delay_months_for_simulation,numeric,SAFE_X,Explicit 0.0 where 0 extended projects (Akurdi); raw median stays blank/undefined.
+10_flats_model_ready_ONLY.csv,asr_relevant_rate_inr_per_sqft,numeric,SAFE_X,Log-transform; impute missing (Pirangut/Bhugaon) with train-fold statistic INSIDE each CV fold only; keep asr_relevant_missing as indicator. Never drop Pirangut/Bhugaon rows.
+10_flats_model_ready_ONLY.csv,pune_zone,categorical,SAFE_X,
+10_flats_model_ready_ONLY.csv,jurisdiction,categorical,SAFE_X,
+10_flats_model_ready_ONLY.csv,target_area_basis,categorical,SAFE_X,
+10_flats_model_ready_ONLY.csv,property_status,categorical,SAFE_X,
+10_flats_model_ready_ONLY.csv,observation_type,categorical,SAFE_X,
+10_flats_model_ready_ONLY.csv,furnishing_status,categorical,SAFE_X,
+10_flats_model_ready_ONLY.csv,source_name,categorical,SAFE_X,
+10_flats_model_ready_ONLY.csv,asr_relevant_missing,boolean,SAFE_X_INDICATOR,Missingness indicator for ASR; pair with in-fold ASR imputation.
+10_flats_model_ready_ONLY.csv,is_stale_deed,boolean,FILTER_NOT_DEFAULT_X,True = transaction_year < 2024 (25 stale flats). Default current valuation: filter to transaction_year >= 2024 or model stale deeds separately with time adjustment.
+10_flats_model_ready_ONLY.csv,cv_fold_grouped_by_locality,integer,SPLIT_ONLY,Grouped CV fold; never a feature.
+10_flats_model_ready_ONLY.csv,target_price_per_sqft,numeric,TARGET,Modelling target; never a feature.
+10_flats_model_ready_ONLY.csv,log_target_price_per_sqft,numeric,TARGET,Modelling target; never a feature.
+11_shops_model_ready_ONLY.csv,log_area_sqft,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,building_age_mid_years,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,dist_operational_metro_km,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,effective_metro_km_after_uc,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,metro_improvement_km_from_uc,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,nearest_it_hub_km,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,dist_shivajinagar_cbd_km,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,dist_pune_airport_km,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,dist_pune_railway_stn_km,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,dist_mumbai_pune_expwy_km,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,dist_nearest_highway_km,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,water_tanker_risk_tier,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,major_hospital_dist_km,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,maharera_lapsed_share,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,maharera_completed_share,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,maharera_risk_score_0_100,numeric,SAFE_X,
+11_shops_model_ready_ONLY.csv,median_reported_delay_months_for_simulation,numeric,SAFE_X,Explicit 0.0 where 0 extended projects (Akurdi); raw median stays blank/undefined.
+11_shops_model_ready_ONLY.csv,asr_relevant_rate_inr_per_sqft,numeric,SAFE_X,Log-transform; impute missing (Pirangut/Bhugaon) with train-fold statistic INSIDE each CV fold only; keep asr_relevant_missing as indicator. Never drop Pirangut/Bhugaon rows.
+11_shops_model_ready_ONLY.csv,pune_zone,categorical,SAFE_X,
+11_shops_model_ready_ONLY.csv,jurisdiction,categorical,SAFE_X,
+11_shops_model_ready_ONLY.csv,target_area_basis,categorical,SAFE_X,
+11_shops_model_ready_ONLY.csv,property_status,categorical,SAFE_X,
+11_shops_model_ready_ONLY.csv,observation_type,categorical,SAFE_X,
+11_shops_model_ready_ONLY.csv,source_name,categorical,SAFE_X,
+11_shops_model_ready_ONLY.csv,asr_relevant_missing,boolean,SAFE_X_INDICATOR,Missingness indicator for ASR; pair with in-fold ASR imputation.
+11_shops_model_ready_ONLY.csv,is_stale_deed,boolean,FILTER_NOT_DEFAULT_X,True = transaction_year < 2024 (25 stale flats). Default current valuation: filter to transaction_year >= 2024 or model stale deeds separately with time adjustment.
+11_shops_model_ready_ONLY.csv,cv_fold_grouped_by_locality,integer,SPLIT_ONLY,Grouped CV fold; never a feature.
+11_shops_model_ready_ONLY.csv,target_price_per_sqft,numeric,TARGET,Modelling target; never a feature.
+11_shops_model_ready_ONLY.csv,log_target_price_per_sqft,numeric,TARGET,Modelling target; never a feature.
+12_houses_model_ready_ONLY.csv,bhk_numeric,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,building_age_mid_years,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,parking_count,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,dist_operational_metro_km,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,effective_metro_km_after_uc,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,metro_improvement_km_from_uc,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,nearest_it_hub_km,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,dist_shivajinagar_cbd_km,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,dist_pune_airport_km,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,dist_pune_railway_stn_km,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,dist_mumbai_pune_expwy_km,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,dist_nearest_highway_km,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,water_tanker_risk_tier,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,major_hospital_dist_km,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,maharera_lapsed_share,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,maharera_completed_share,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,maharera_risk_score_0_100,numeric,SAFE_X,
+12_houses_model_ready_ONLY.csv,median_reported_delay_months_for_simulation,numeric,SAFE_X,Explicit 0.0 where 0 extended projects (Akurdi); raw median stays blank/undefined.
+12_houses_model_ready_ONLY.csv,asr_relevant_rate_inr_per_sqft,numeric,SAFE_X,Log-transform; impute missing (Pirangut/Bhugaon) with train-fold statistic INSIDE each CV fold only; keep asr_relevant_missing as indicator. Never drop Pirangut/Bhugaon rows.
+12_houses_model_ready_ONLY.csv,pune_zone,categorical,SAFE_X,
+12_houses_model_ready_ONLY.csv,jurisdiction,categorical,SAFE_X,
+12_houses_model_ready_ONLY.csv,target_area_basis,categorical,SAFE_X,
+12_houses_model_ready_ONLY.csv,property_status,categorical,SAFE_X,
+12_houses_model_ready_ONLY.csv,observation_type,categorical,SAFE_X,
+12_houses_model_ready_ONLY.csv,source_name,categorical,SAFE_X,
+12_houses_model_ready_ONLY.csv,log_plot_area_sqft,numeric,SAFE_X,House SALE: model total log_price with log(plot)+log(builtup)+missing indicators. House RENT target already uses built-up denominator when available.
+12_houses_model_ready_ONLY.csv,log_builtup_area_sqft,numeric,SAFE_X,House SALE: model total log_price with log(plot)+log(builtup)+missing indicators. House RENT target already uses built-up denominator when available.
+12_houses_model_ready_ONLY.csv,plot_area_missing,boolean,SAFE_X,House SALE: model total log_price with log(plot)+log(builtup)+missing indicators. House RENT target already uses built-up denominator when available.
+12_houses_model_ready_ONLY.csv,builtup_area_missing,boolean,SAFE_X,House SALE: model total log_price with log(plot)+log(builtup)+missing indicators. House RENT target already uses built-up denominator when available.
+12_houses_model_ready_ONLY.csv,asr_relevant_missing,boolean,SAFE_X_INDICATOR,Missingness indicator for ASR; pair with in-fold ASR imputation.
+12_houses_model_ready_ONLY.csv,is_stale_deed,boolean,FILTER_NOT_DEFAULT_X,True = transaction_year < 2024 (25 stale flats). Default current valuation: filter to transaction_year >= 2024 or model stale deeds separately with time adjustment.
+12_houses_model_ready_ONLY.csv,cv_fold_grouped_by_locality,integer,SPLIT_ONLY,Grouped CV fold; never a feature.
+12_houses_model_ready_ONLY.csv,target_price_per_sqft,numeric,TARGET,Modelling target; never a feature.
+12_houses_model_ready_ONLY.csv,log_target_price_per_sqft,numeric,TARGET,Modelling target; never a feature.
+13_plots_model_ready_ONLY.csv,log_area_sqft,numeric,SAFE_X,
+13_plots_model_ready_ONLY.csv,dist_operational_metro_km,numeric,SAFE_X,
+13_plots_model_ready_ONLY.csv,effective_metro_km_after_uc,numeric,SAFE_X,
+13_plots_model_ready_ONLY.csv,metro_improvement_km_from_uc,numeric,SAFE_X,
+13_plots_model_ready_ONLY.csv,nearest_it_hub_km,numeric,SAFE_X,
+13_plots_model_ready_ONLY.csv,dist_shivajinagar_cbd_km,numeric,SAFE_X,
+13_plots_model_ready_ONLY.csv,dist_pune_airport_km,numeric,SAFE_X,
+13_plots_model_ready_ONLY.csv,dist_pune_railway_stn_km,numeric,SAFE_X,
+13_plots_model_ready_ONLY.csv,dist_mumbai_pune_expwy_km,numeric,SAFE_X,
+13_plots_model_ready_ONLY.csv,dist_nearest_highway_km,numeric,SAFE_X,
+13_plots_model_ready_ONLY.csv,water_tanker_risk_tier,numeric,SAFE_X,
+13_plots_model_ready_ONLY.csv,major_hospital_dist_km,numeric,SAFE_X,
+13_plots_model_ready_ONLY.csv,maharera_lapsed_share,numeric,SAFE_X,
+13_plots_model_ready_ONLY.csv,maharera_completed_share,numeric,SAFE_X,
+13_plots_model_ready_ONLY.csv,maharera_risk_score_0_100,numeric,SAFE_X,
+13_plots_model_ready_ONLY.csv,median_reported_delay_months_for_simulation,numeric,SAFE_X,Explicit 0.0 where 0 extended projects (Akurdi); raw median stays blank/undefined.
+13_plots_model_ready_ONLY.csv,asr_relevant_rate_inr_per_sqft,numeric,SAFE_X,Log-transform; impute missing (Pirangut/Bhugaon) with train-fold statistic INSIDE each CV fold only; keep asr_relevant_missing as indicator. Never drop Pirangut/Bhugaon rows.
+13_plots_model_ready_ONLY.csv,pune_zone,categorical,SAFE_X,
+13_plots_model_ready_ONLY.csv,jurisdiction,categorical,SAFE_X,
+13_plots_model_ready_ONLY.csv,target_area_basis,categorical,SAFE_X,
+13_plots_model_ready_ONLY.csv,property_status,categorical,SAFE_X,
+13_plots_model_ready_ONLY.csv,observation_type,categorical,SAFE_X,
+13_plots_model_ready_ONLY.csv,source_name,categorical,SAFE_X,
+13_plots_model_ready_ONLY.csv,asr_relevant_missing,boolean,SAFE_X_INDICATOR,Missingness indicator for ASR; pair with in-fold ASR imputation.
+13_plots_model_ready_ONLY.csv,is_stale_deed,boolean,FILTER_NOT_DEFAULT_X,True = transaction_year < 2024 (25 stale flats). Default current valuation: filter to transaction_year >= 2024 or model stale deeds separately with time adjustment.
+13_plots_model_ready_ONLY.csv,cv_fold_grouped_by_locality,integer,SPLIT_ONLY,Grouped CV fold; never a feature.
+13_plots_model_ready_ONLY.csv,target_price_per_sqft,numeric,TARGET,Modelling target; never a feature.
+13_plots_model_ready_ONLY.csv,log_target_price_per_sqft,numeric,TARGET,Modelling target; never a feature.

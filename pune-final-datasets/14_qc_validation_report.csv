@@ -1,0 +1,28 @@
+check,status,detail
+Locality master 43 unique keys,PASS,43 rows
+Unified listings reconcile to source total,PASS,2926 rows (1488+557+430+451)
+flats row count,PASS,1488 rows; model_ready=1467
+flats record_id unique,PASS,
+flats locality join complete,PASS,all rows matched locality master
+shops row count,PASS,557 rows; model_ready=557
+shops record_id unique,PASS,
+shops locality join complete,PASS,all rows matched locality master
+houses row count,PASS,430 rows; model_ready=428
+houses record_id unique,PASS,
+houses locality join complete,PASS,all rows matched locality master
+plots row count,PASS,451 rows; model_ready=445
+plots record_id unique,PASS,
+plots locality join complete,PASS,all rows matched locality master
+"eASR units normalised (Tathawade flat ~70,318/sqm)",PASS,70331.32
+"MahaRERA unique-pincode total 10,679",PASS,10679
+Macro QoQ blank at NHB rebase quarters,PASS,2018-Q2 & 2026-Q1
+No market-median columns in model-ready listings,PASS,leakage guard
+CV folds cover 43 localities in 5 folds,PASS,"{0: 9, 1: 9, 2: 9, 3: 8, 4: 8}"
+is_duplicate_candidate equals group populated,PASS,16 True of 2926
+RBI YoY present 2026-Q1..Q3,PASS,"10.97%, 2.83%, 2.14%"
+Target-derived columns tagged leakage in dictionary,PASS,"8 columns, all files"
+House RENT denominator prefers built-up,PASS,"{'BUILTUP_AREA': 90, 'PLOT_AREA_FALLBACK': 39}"
+is_stale_deed flags pre-2024 flats,PASS,25 rows
+Pirangut ASR missing flagged not dropped,PASS,34 flats + 13 shops retained
+Shrunk yields present in market summary,PASS,k=10 zone shrinkage
+Akurdi delay explicit 0 for simulation,PASS,"raw median blank (undefined), simulation value 0.0"

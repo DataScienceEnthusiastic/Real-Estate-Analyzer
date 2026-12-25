@@ -37,13 +37,21 @@ def compute_acquisition_costs(
         sd_rate_key = "stamp_duty_rural_male_pct"
     base_sd_rate = float(reg.get_value(sd_rate_key))
 
-    # Ownership rebate (sole female, joint female, or 50:50 male-female split)
+    # Ownership rebate (sole female, joint female, or 50:50 male-female split) — residential property only
+    asset_class = getattr(property_input, "asset_class", "residential_flat")
     rebate = 0.0
+    sd_warnings: list[str] = []
     female_rebate = float(reg.get_value("stamp_duty_female_rebate_pct"))
-    if property_input.buyer_ownership in {"sole_female", "female_joint"}:
-        rebate = female_rebate
-    elif property_input.buyer_ownership == "male_female_50_50":
-        rebate = female_rebate * 0.5
+    is_residential_rebate_eligible = asset_class in {"residential_flat", "independent_house"}
+    if is_residential_rebate_eligible:
+        if property_input.buyer_ownership in {"sole_female", "female_joint"}:
+            rebate = female_rebate
+        elif property_input.buyer_ownership == "male_female_50_50":
+            rebate = female_rebate * 0.5
+    else:
+        sd_warnings.append(
+            f"Maharashtra 1% female stamp-duty rebate applies only to residential property (0% rebate applied for '{asset_class}')."
+        )
 
     effective_sd_rate = max(0.0, base_sd_rate - rebate)
     stamp_duty_inr = stamp_duty_base * effective_sd_rate
@@ -59,14 +67,26 @@ def compute_acquisition_costs(
     gst_rate = 0.0
     is_affordable_gst = False
     gst_assumptions_used: list[str] = []
+    gst_warnings: list[str] = []
     if property_input.property_status == "under_construction":
-        aff_price_cap = float(reg.get_value("gst_uc_affordable_price_cap_inr"))
-        aff_carpet_cap = float(reg.get_value("gst_uc_affordable_carpet_cap_sqft"))
-        is_affordable_gst = (agreement_val <= aff_price_cap) and (carpet_sqft <= aff_carpet_cap)
-        gst_key = "gst_uc_affordable_pct" if is_affordable_gst else "gst_uc_non_affordable_pct"
-        gst_rate = float(reg.get_value(gst_key))
-        gst_inr = agreement_val * gst_rate
-        gst_assumptions_used = ["gst_uc_affordable_price_cap_inr", "gst_uc_affordable_carpet_cap_sqft", gst_key]
+        if asset_class == "na_plot":
+            gst_rate = 0.0
+            gst_inr = 0.0
+            is_affordable_gst = False
+            gst_warnings.append("Under-construction GST is 0% for open NA land plots.")
+        elif asset_class == "commercial_shop":
+            gst_rate = float(reg.get_value("gst_uc_commercial_pct"))
+            gst_inr = agreement_val * gst_rate
+            is_affordable_gst = False
+            gst_assumptions_used = ["gst_uc_commercial_pct"]
+        else:
+            aff_price_cap = float(reg.get_value("gst_uc_affordable_price_cap_inr"))
+            aff_carpet_cap = float(reg.get_value("gst_uc_affordable_carpet_cap_sqft"))
+            is_affordable_gst = (agreement_val <= aff_price_cap) and (carpet_sqft <= aff_carpet_cap)
+            gst_key = "gst_uc_affordable_pct" if is_affordable_gst else "gst_uc_non_affordable_pct"
+            gst_rate = float(reg.get_value(gst_key))
+            gst_inr = agreement_val * gst_rate
+            gst_assumptions_used = ["gst_uc_affordable_price_cap_inr", "gst_uc_affordable_carpet_cap_sqft", gst_key]
 
     # Brokerage + GST on brokerage
     buy_brokerage_inr = 0.0
@@ -109,9 +129,10 @@ def compute_acquisition_costs(
         trace.add(
             output_name="stamp_duty_inr",
             formula="stamp_duty_base * max(0, base_sd_rate - ownership_rebate)",
-            inputs={"stamp_duty_base": stamp_duty_base, "effective_sd_rate": effective_sd_rate},
+            inputs={"stamp_duty_base": stamp_duty_base, "effective_sd_rate": effective_sd_rate, "asset_class": asset_class},
             result=stamp_duty_inr,
-            assumptions=[sd_rate_key, "stamp_duty_female_rebate_pct"],
+            assumptions=[sd_rate_key, "stamp_duty_female_rebate_pct"] if is_residential_rebate_eligible else [sd_rate_key],
+            warnings=sd_warnings,
         )
         trace.add(
             output_name="registration_fee_inr",
@@ -123,9 +144,10 @@ def compute_acquisition_costs(
         trace.add(
             output_name="gst_inr",
             formula="agreement_value_inr * gst_rate if under_construction else 0.0",
-            inputs={"agreement_value_inr": agreement_val, "gst_rate": gst_rate, "status": property_input.property_status},
+            inputs={"agreement_value_inr": agreement_val, "gst_rate": gst_rate, "status": property_input.property_status, "asset_class": asset_class},
             result=gst_inr,
             assumptions=gst_assumptions_used,
+            warnings=gst_warnings,
         )
         trace.add(
             output_name="buy_brokerage_inr",

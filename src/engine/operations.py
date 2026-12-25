@@ -87,6 +87,37 @@ def _cumulative_appreciation_factor(
     return factor
 
 
+def _asset_terminal_value(
+    agreement_val: float,
+    annual_appr: float,
+    years: int,
+    property_input: PropertyInput,
+    financing_input: FinancingInput,
+    reg: AssumptionRegistry,
+) -> float:
+    """
+    Computes terminal gross property value, splitting appreciating land share vs.
+    depreciating structure share when modeling an independent house.
+    """
+    appr_factor = _cumulative_appreciation_factor(
+        annual_appr,
+        years,
+        mean_revert=financing_input.mean_revert_appreciation_after_yr5,
+        anchor_rate=financing_input.long_term_appreciation_anchor_pct,
+        assumptions=reg,
+    )
+    asset_class = getattr(property_input, "asset_class", "residential_flat")
+    land_share = float(getattr(property_input, "land_value_share_pct", 0.0))
+    struct_depr = float(getattr(property_input, "structure_depreciation_pct", 0.0))
+
+    if asset_class == "independent_house" and (0.0 < land_share <= 1.0) and struct_depr > 0.0:
+        land_component = agreement_val * land_share * appr_factor
+        structure_component = agreement_val * (1.0 - land_share) * ((1.0 - struct_depr) ** years)
+        return land_component + structure_component
+
+    return agreement_val * appr_factor
+
+
 def compute_operating_cash_flows(
     property_input: PropertyInput,
     financing_input: FinancingInput,
@@ -111,7 +142,8 @@ def compute_operating_cash_flows(
     is_uc = property_input.property_status == "under_construction"
     total_uc_months = (property_input.expected_possession_months + scenario_uc_delay_months) if is_uc else 0
 
-    base_rent = property_input.monthly_rent_inr
+    asset_class = getattr(property_input, "asset_class", "residential_flat")
+    base_rent = 0.0 if asset_class == "na_plot" else property_input.monthly_rent_inr
     base_maint = financing_input.monthly_society_maintenance_inr
     base_ptax = financing_input.annual_property_tax_inr
 
@@ -189,6 +221,7 @@ def compute_operating_cash_flows(
             investor=investor,
             loss_cf_queue=loss_cf_queue,
             assumptions=reg,
+            asset_class=asset_class,
         )
         tax_impact_t = float(tax_res["tax_impact"])
         loss_cf_used_t = float(tax_res["loss_cf_used"])
@@ -199,14 +232,14 @@ def compute_operating_cash_flows(
             net_annual_outflow_buy_t = annual_emi_t + opex_t - float(tax_res["self_use_tax_saving"])
             net_cash_flow_t = gross_annual_rent_t - net_annual_outflow_buy_t
 
-        appr_factor_t = _cumulative_appreciation_factor(
+        terminal_prop_val_t = _asset_terminal_value(
+            acquisition.agreement_value_inr,
             scenario_appreciation_rate,
             t,
-            mean_revert=financing_input.mean_revert_appreciation_after_yr5,
-            anchor_rate=financing_input.long_term_appreciation_anchor_pct,
-            assumptions=reg,
+            property_input,
+            financing_input,
+            reg,
         )
-        terminal_prop_val_t = acquisition.agreement_value_inr * appr_factor_t
         net_equity_t = max(0.0, terminal_prop_val_t - closing_loan_bal_t)
 
         exit_price_t = terminal_prop_val_t * (1.0 - scenario_exit_discount_pct)

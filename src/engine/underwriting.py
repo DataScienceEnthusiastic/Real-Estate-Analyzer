@@ -86,6 +86,7 @@ def run_scenario_underwriting(
         holding_period_years=financing_input.holding_period_years,
         use_case=property_input.use_case,
         assumptions=reg,
+        asset_class=getattr(property_input, "asset_class", "residential_flat"),
     )
     tax_meta = get_tax_rule_metadata(assumptions=reg)
 

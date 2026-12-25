@@ -45,10 +45,20 @@ def collect_tax_warnings(
     holding_period_years: int,
     use_case: str,
     assumptions: Optional[AssumptionRegistry] = None,
+    asset_class: str = "residential_flat",
 ) -> list[str]:
     """Generates explicit user warnings whenever tax rules rely on low-confidence or boundary assumptions."""
     reg = get_registry(assumptions)
     warnings: list[str] = ["Tax outputs represent Estimated tax impact, not Exact tax payable."]
+
+    if asset_class == "commercial_shop":
+        warnings.append(
+            "Commercial shop selected: business/commercial rental income, depreciation, and GST ITC rules differ from residential Section 24 assumptions; verify with a CA."
+        )
+    elif asset_class == "na_plot":
+        warnings.append(
+            "NA plot selected: unbuilt land is ineligible for Section 24(b) house-property interest deductions; verify capital-gains and cost-of-improvement treatment with a CA."
+        )
 
     tax_low_conf = [
         a.key for a in reg.low_confidence_items() if a.category == "tax"
@@ -107,11 +117,22 @@ def calculate_house_property_tax_effect(
     investor: InvestorProfile,
     loss_cf_queue: list[list[float]],
     assumptions: Optional[AssumptionRegistry] = None,
+    asset_class: str = "residential_flat",
 ) -> dict[str, Any]:
     """
     Computes estimated Section 24(a) / 24(b) / 71B annual house property tax impact.
     Preserves New vs Old regime behavior without inventing rules.
     """
+    if asset_class == "na_plot":
+        return {
+            "nav": 0.0,
+            "std_deduction": 0.0,
+            "net_hp_income": 0.0,
+            "tax_impact": 0.0,
+            "loss_cf_used": 0.0,
+            "self_use_tax_saving": 0.0,
+        }
+
     reg = get_registry(assumptions)
     tax_mult = compute_tax_multiplier(investor, assumptions=reg)
     rental_std_deduction_pct = float(reg.get_value("rental_std_deduction_pct"))

@@ -2498,11 +2498,7 @@ with tab5:
     with st.expander("🔍 How this was calculated (Calculation Trace)", expanded=False):
         trace_records = trace_collector.to_records()
         if trace_records:
-            trace_df = pd.DataFrame(trace_records)
-            trace_df["Result"] = trace_df["Result"].apply(
-                lambda x: f"{x:,.2f}" if isinstance(x, float) else str(x)
-            )
-            st.dataframe(trace_df, width="stretch", hide_index=True)
+            st.dataframe(pd.DataFrame(trace_records), width="stretch", hide_index=True)
         else:
             st.info("No calculation trace entries recorded for this run.")
 

@@ -195,3 +195,33 @@ appreciation_mean_reversion_weight:
   last_updated: null
   override_allowed: true
   notes: Weight blending excess 3-5y appreciation toward anchor rate by Year 10.
+
+commercial_max_ltv_pct:
+  key: commercial_max_ltv_pct
+  value: 0.65
+  unit: fraction
+  category: loan
+  geography: India
+  valid_from: null
+  valid_to: null
+  source_name: manual_placeholder
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: true
+  notes: Conservative commercial property bank LTV ceiling proxy; verify against lender sanction terms.
+
+plot_max_ltv_pct:
+  key: plot_max_ltv_pct
+  value: 0.70
+  unit: fraction
+  category: loan
+  geography: India
+  valid_from: null
+  valid_to: null
+  source_name: manual_placeholder
+  source_url: null
+  confidence: low
+  last_updated: null
+  override_allowed: true
+  notes: Conservative NA plot loan LTV ceiling proxy; verify against lender sanction terms.
