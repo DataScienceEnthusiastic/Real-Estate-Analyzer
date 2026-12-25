@@ -1,0 +1,471 @@
+{
+  "metadata": {
+    "generated_at_utc": "2026-12-25T20:56:31.349022+00:00",
+    "dataset_fingerprints_sha256": {
+      "01_locality_features_model_safe.csv": "c607889afb7cf44bfa7ef2932894d6e7eb86583debf8920506897683a457c4a7",
+      "08_locality_market_summary.csv": "ff20f271fab50bd9203a7dc58d4ee409d87545624c593195e672eb96bdf2eece",
+      "09_macro_quarterly_clean.csv": "b7dee10bac5fc9281bdf906661b998ed670f11bf8aa947f9125ba55106beb309",
+      "10_flats_model_ready_ONLY.csv": "2d6bb214c1ef95f120ece4ac1e8391e1b3e2a9fecde0006c69c7b5d7db83b8c0",
+      "11_shops_model_ready_ONLY.csv": "fa78acf915e7c7fff6c5cd2c004fc990b2a7f41ba67fd3f0d89ffdc5892d14f7",
+      "12_houses_model_ready_ONLY.csv": "1a89d280f14607984c8305362b4f0b6df9d4c953a36ae78cf96fa19e44944ed1",
+      "13_plots_model_ready_ONLY.csv": "8a2d01b6877b74f132d8eafc4d82ace0ee732d5bb1686f06571b163c273319df",
+      "18_safe_feature_allowlist.csv": "f7fa4953c82d7b175e576608a0f36ccf5863c597a1046ef9c639762819c418b9"
+    },
+    "packages": {
+      "python": "3.11.9",
+      "platform": "Windows-10-10.0.26300-SP0",
+      "numpy": "2.4.6",
+      "scipy": "1.17.1",
+      "pandas": "3.1.0",
+      "statsmodels": "not_installed",
+      "sklearn": "1.9.1",
+      "matplotlib": "3.11.2",
+      "yaml": "6.0.3"
+    },
+    "seed": 42,
+    "cv_policy": "DO_NOT_JOIN_FULL_SAMPLE_INTO_CV",
+    "k_grid_policy": "SENSITIVITY_ONLY"
+  },
+  "eb_variance_decomposition": {
+    "Flats_SALE_recent": {
+      "group_col": "locality_name",
+      "value_col": "target_price_per_sqft",
+      "log_transform": true,
+      "n_groups": 43,
+      "s2_pool": 0.08646600074404513,
+      "tau2_dl": 0.0869008189328494,
+      "tau_dl": 0.2947894484761105,
+      "mu_re": 9.379042828152048,
+      "icc": 0.5012540409682044,
+      "q_stat": 952.8419848281455,
+      "df_q": 42,
+      "within_var_min": 0.0132510330777806,
+      "within_var_median": 0.07625809344703201,
+      "within_var_max": 0.2751347110620564,
+      "within_var_iqr": 0.052287408905398056,
+      "within_var_cv": 0.64787455958017
+    },
+    "Flats_RENT": {
+      "group_col": "locality_name",
+      "value_col": "target_price_per_sqft",
+      "log_transform": true,
+      "n_groups": 43,
+      "s2_pool": 0.0651176046796011,
+      "tau2_dl": 0.06271613852833526,
+      "tau_dl": 0.250431903974584,
+      "mu_re": 3.5243395297432047,
+      "icc": 0.49060707254985264,
+      "q_stat": 513.2718751796007,
+      "df_q": 42,
+      "within_var_min": 0.020574872426877586,
+      "within_var_median": 0.05226859126484744,
+      "within_var_max": 0.2227235304787282,
+      "within_var_iqr": 0.05383326650662801,
+      "within_var_cv": 0.5955002397706727
+    },
+    "Shops_SALE": {
+      "group_col": "locality_name",
+      "value_col": "target_price_per_sqft",
+      "log_transform": true,
+      "n_groups": 43,
+      "s2_pool": 0.2661236702727612,
+      "tau2_dl": 0.1256640235556045,
+      "tau_dl": 0.35449121788219873,
+      "mu_re": 10.286004098539278,
+      "icc": 0.3207452034229931,
+      "q_stat": 199.73190369925814,
+      "df_q": 42,
+      "within_var_min": 0.012556001669820266,
+      "within_var_median": 0.2107382780502142,
+      "within_var_max": 0.9632046705462454,
+      "within_var_iqr": 0.16735164785640644,
+      "within_var_cv": 0.7230771047749995
+    },
+    "Shops_RENT": {
+      "group_col": "locality_name",
+      "value_col": "target_price_per_sqft",
+      "log_transform": true,
+      "n_groups": 43,
+      "s2_pool": 0.24460035744457925,
+      "tau2_dl": 0.1456665203152179,
+      "tau_dl": 0.3816628359104642,
+      "mu_re": 4.766273853678188,
+      "icc": 0.373248483579673,
+      "q_stat": 167.061016205288,
+      "df_q": 42,
+      "within_var_min": 0.008220311286094092,
+      "within_var_median": 0.1681877019194695,
+      "within_var_max": 0.8192493197963118,
+      "within_var_iqr": 0.2341912112109455,
+      "within_var_cv": 0.7630360955575894
+    },
+    "Houses_SALE_total": {
+      "group_col": "locality_name",
+      "value_col": "price_inr",
+      "log_transform": true,
+      "n_groups": 43,
+      "s2_pool": 0.49238973388601903,
+      "tau2_dl": 0.41206862545737205,
+      "tau_dl": 0.6419257164636513,
+      "mu_re": 17.124378026341176,
+      "icc": 0.45559712196868984,
+      "q_stat": 286.4010673314841,
+      "df_q": 42,
+      "within_var_min": 0.01542835696816473,
+      "within_var_median": 0.3346146671177645,
+      "within_var_max": 1.7952692052652697,
+      "within_var_iqr": 0.4273769782584267,
+      "within_var_cv": 0.8500896000484864
+    },
+    "Houses_RENT": {
+      "group_col": "locality_name",
+      "value_col": "target_price_per_sqft",
+      "log_transform": true,
+      "n_groups": 43,
+      "s2_pool": 0.16556290280413855,
+      "tau2_dl": 0.08010398121174749,
+      "tau_dl": 0.28302646733432457,
+      "mu_re": 3.4053447628723954,
+      "icc": 0.32606747764410754,
+      "q_stat": 102.96233794970577,
+      "df_q": 42,
+      "within_var_min": 0.008316028610285459,
+      "within_var_median": 0.1205553597929275,
+      "within_var_max": 0.7535901955617363,
+      "within_var_iqr": 0.2030898019516337,
+      "within_var_cv": 0.8946397703689337
+    },
+    "Plots_SALE": {
+      "group_col": "locality_name",
+      "value_col": "target_price_per_sqft",
+      "log_transform": true,
+      "n_groups": 38,
+      "s2_pool": 0.49851473243828587,
+      "tau2_dl": 0.4032519762607204,
+      "tau_dl": 0.6350212407949205,
+      "mu_re": 8.880666943817241,
+      "icc": 0.4471799328703304,
+      "q_stat": 386.9930847703194,
+      "df_q": 37,
+      "within_var_min": 0.046873860643395,
+      "within_var_median": 0.2841905289647719,
+      "within_var_max": 2.009711324009441,
+      "within_var_iqr": 0.5795491790253062,
+      "within_var_cv": 1.0460742954196836
+    }
+  },
+  "eb_log_yield": {
+    "flats": {
+      "n_localities": 43,
+      "s2_sale_pool": 0.08646600074404513,
+      "s2_rent_pool": 0.0651176046796011,
+      "pooled_var_dl": {
+        "tau2": 0.011629691405031983,
+        "tau": 0.10784104693961379,
+        "mu_re_pct": 3.4396279086008716,
+        "median_eb_yield_pct": 3.430307191859346
+      },
+      "locality_var_dl": {
+        "tau2": 0.01104821756790365,
+        "tau": 0.10511050170132216,
+        "mu_re_pct": 3.4342025487654566,
+        "median_eb_yield_pct": 3.42790891349994
+      },
+      "yield_basis": "IMPLIED_ECOLOGICAL_LOG_RATIO_NOT_PROPERTY_PAIRED"
+    },
+    "shops": {
+      "n_localities": 43,
+      "s2_sale_pool": 0.2661236702727612,
+      "s2_rent_pool": 0.24460035744457925,
+      "pooled_var_dl": {
+        "tau2": 0.015193630481620748,
+        "tau": 0.12326244554454024,
+        "mu_re_pct": 4.811357851810997,
+        "median_eb_yield_pct": 4.84943463653803
+      },
+      "locality_var_dl": {
+        "tau2": 0.041716074744553945,
+        "tau": 0.2042451339556317,
+        "mu_re_pct": 4.783639821871029,
+        "median_eb_yield_pct": 4.851702706809415
+      },
+      "yield_basis": "IMPLIED_ECOLOGICAL_LOG_RATIO_NOT_PROPERTY_PAIRED"
+    },
+    "houses": {
+      "n_localities": 43,
+      "s2_sale_pool": 0.22033863292367475,
+      "s2_rent_pool": 0.16556290280413855,
+      "pooled_var_dl": {
+        "tau2": 0.01846628401519165,
+        "tau": 0.13589070613986687,
+        "mu_re_pct": 2.7642158240582946,
+        "median_eb_yield_pct": 2.770059077204493
+      },
+      "locality_var_dl": {
+        "tau2": 0.04274800746210183,
+        "tau": 0.20675591276213076,
+        "mu_re_pct": 2.728572232926508,
+        "median_eb_yield_pct": 2.749673494106777
+      },
+      "yield_basis": "IMPLIED_ECOLOGICAL_LOG_RATIO_NOT_PROPERTY_PAIRED"
+    },
+    "shops_preleased_benchmark": {
+      "n": 63,
+      "median_pct": 4.298507462686567,
+      "mean_pct": 4.301451705158279
+    },
+    "aundh_shops_sanity": {
+      "raw_implied_yield_pct": 10.408681485820104,
+      "eb_yield_pct_pooled_var": 5.426954449316738,
+      "eb_yield_pct_locality_var": 5.556111546527313,
+      "eb_weight_pooled": 0.15602548187804216,
+      "eb_weight_local": 0.1925512790487758,
+      "n_sale": 8,
+      "n_rent": 5
+    }
+  },
+  "within_locality_dispersion": {
+    "Flats_SALE_recent": {
+      "n_localities_ge2": 43,
+      "median_log_sd": 0.27614867996612263,
+      "p25_log_sd": 0.22820658889622694,
+      "p75_log_sd": 0.3230971786022149,
+      "median_log_mad_scaled": 0.23295476909931684,
+      "provenance": "COMPUTED_FROM_10_13_MODEL_READY_ONLY_SUPERSEDES_V1_PIPE"
+    },
+    "Flats_RENT": {
+      "n_localities_ge2": 43,
+      "median_log_sd": 0.2286232518027146,
+      "p25_log_sd": 0.19753078214485464,
+      "p75_log_sd": 0.30471434374294204,
+      "median_log_mad_scaled": 0.20555729095367062,
+      "provenance": "COMPUTED_FROM_10_13_MODEL_READY_ONLY_SUPERSEDES_V1_PIPE"
+    },
+    "Shops_SALE": {
+      "n_localities_ge2": 43,
+      "median_log_sd": 0.4590623901499819,
+      "p25_log_sd": 0.38931299425767896,
+      "p75_log_sd": 0.5647465185699279,
+      "median_log_mad_scaled": 0.3669426675299356,
+      "provenance": "COMPUTED_FROM_10_13_MODEL_READY_ONLY_SUPERSEDES_V1_PIPE"
+    },
+    "Shops_RENT": {
+      "n_localities_ge2": 43,
+      "median_log_sd": 0.4101069396138884,
+      "p25_log_sd": 0.34786939432092334,
+      "p75_log_sd": 0.5960827639053363,
+      "median_log_mad_scaled": 0.35146824218797723,
+      "provenance": "COMPUTED_FROM_10_13_MODEL_READY_ONLY_SUPERSEDES_V1_PIPE"
+    },
+    "Houses_SALE_total": {
+      "n_localities_ge2": 43,
+      "median_log_sd": 0.5784588724514168,
+      "p25_log_sd": 0.498555873278692,
+      "p75_log_sd": 0.8223602148560496,
+      "median_log_mad_scaled": 0.48582934971527936,
+      "provenance": "COMPUTED_FROM_10_13_MODEL_READY_ONLY_SUPERSEDES_V1_PIPE"
+    },
+    "Houses_RENT": {
+      "n_localities_ge2": 43,
+      "median_log_sd": 0.34721082902600764,
+      "p25_log_sd": 0.2559729916684358,
+      "p75_log_sd": 0.5181294518283416,
+      "median_log_mad_scaled": 0.1979736427051174,
+      "provenance": "COMPUTED_FROM_10_13_MODEL_READY_ONLY_SUPERSEDES_V1_PIPE"
+    },
+    "Plots_SALE": {
+      "n_localities_ge2": 38,
+      "median_log_sd": 0.5329209064131557,
+      "p25_log_sd": 0.3620245378092164,
+      "p75_log_sd": 0.8429646800175187,
+      "median_log_mad_scaled": 0.34458278842035217,
+      "provenance": "COMPUTED_FROM_10_13_MODEL_READY_ONLY_SUPERSEDES_V1_PIPE"
+    }
+  },
+  "hardened_phase1_distribution_audit": [
+    {
+      "segment": "Flats_SALE_recent",
+      "n": 928,
+      "student_t_df_capped": 12.207142385649993,
+      "student_t_capped_at_100": false,
+      "student_t_family_note": "finite_heavy_tail_log_scale",
+      "ks_d_lognormal": 0.03585997679792907,
+      "ks_effect_sqrt_n_d_lognormal": 1.092405787498288,
+      "ks_effect_label_lognormal": "small",
+      "ks_d_gamma": 0.03518046755768689,
+      "ks_effect_sqrt_n_d_gamma": 1.0717058347101982,
+      "ks_effect_label_gamma": "small",
+      "convergence_diagnostic_label": "optimizer-convergence-not-adequacy",
+      "k_grid_policy": "SENSITIVITY_ONLY"
+    },
+    {
+      "segment": "Flats_RENT",
+      "n": 501,
+      "student_t_df_capped": 15.817147460084906,
+      "student_t_capped_at_100": false,
+      "student_t_family_note": "finite_heavy_tail_log_scale",
+      "ks_d_lognormal": 0.02738401296679044,
+      "ks_effect_sqrt_n_d_lognormal": 0.6129371641929039,
+      "ks_effect_label_lognormal": "negligible",
+      "ks_d_gamma": 0.04586063824321368,
+      "ks_effect_sqrt_n_d_gamma": 1.0265000088541312,
+      "ks_effect_label_gamma": "small",
+      "convergence_diagnostic_label": "optimizer-convergence-not-adequacy",
+      "k_grid_policy": "SENSITIVITY_ONLY"
+    },
+    {
+      "segment": "Shops_SALE",
+      "n": 342,
+      "student_t_df_capped": 40.1891373288486,
+      "student_t_capped_at_100": false,
+      "student_t_family_note": "finite_heavy_tail_log_scale",
+      "ks_d_lognormal": 0.03304800006127906,
+      "ks_effect_sqrt_n_d_lognormal": 0.6111646630436046,
+      "ks_effect_label_lognormal": "negligible",
+      "ks_d_gamma": 0.03959351809448752,
+      "ks_effect_sqrt_n_d_gamma": 0.7322125121053933,
+      "ks_effect_label_gamma": "negligible",
+      "convergence_diagnostic_label": "optimizer-convergence-not-adequacy",
+      "k_grid_policy": "SENSITIVITY_ONLY"
+    },
+    {
+      "segment": "Shops_RENT",
+      "n": 215,
+      "student_t_df_capped": 99.99999299231783,
+      "student_t_capped_at_100": true,
+      "student_t_family_note": "approx_normal_log_scale",
+      "ks_d_lognormal": 0.05556459939961289,
+      "ks_effect_sqrt_n_d_lognormal": 0.8147369587078299,
+      "ks_effect_label_lognormal": "small",
+      "ks_d_gamma": 0.09766834136430397,
+      "ks_effect_sqrt_n_d_gamma": 1.432099003052392,
+      "ks_effect_label_gamma": "moderate",
+      "convergence_diagnostic_label": "optimizer-convergence-not-adequacy",
+      "k_grid_policy": "SENSITIVITY_ONLY"
+    },
+    {
+      "segment": "Houses_SALE_total",
+      "n": 299,
+      "student_t_df_capped": 14.853049528537145,
+      "student_t_capped_at_100": false,
+      "student_t_family_note": "finite_heavy_tail_log_scale",
+      "ks_d_lognormal": 0.04497893545983747,
+      "ks_effect_sqrt_n_d_lognormal": 0.7777585010110575,
+      "ks_effect_label_lognormal": "negligible",
+      "ks_d_gamma": 0.10131006738511461,
+      "ks_effect_sqrt_n_d_gamma": 1.7518148293468012,
+      "ks_effect_label_gamma": "large",
+      "convergence_diagnostic_label": "optimizer-convergence-not-adequacy",
+      "k_grid_policy": "SENSITIVITY_ONLY"
+    },
+    {
+      "segment": "Houses_RENT",
+      "n": 129,
+      "student_t_df_capped": 99.99999416413598,
+      "student_t_capped_at_100": true,
+      "student_t_family_note": "approx_normal_log_scale",
+      "ks_d_lognormal": 0.05820762378240607,
+      "ks_effect_sqrt_n_d_lognormal": 0.6611115209742167,
+      "ks_effect_label_lognormal": "negligible",
+      "ks_d_gamma": 0.058239815587400434,
+      "ks_effect_sqrt_n_d_gamma": 0.6614771495943144,
+      "ks_effect_label_gamma": "negligible",
+      "convergence_diagnostic_label": "optimizer-convergence-not-adequacy",
+      "k_grid_policy": "SENSITIVITY_ONLY"
+    },
+    {
+      "segment": "Plots_SALE",
+      "n": 445,
+      "student_t_df_capped": 22.65826802400633,
+      "student_t_capped_at_100": false,
+      "student_t_family_note": "finite_heavy_tail_log_scale",
+      "ks_d_lognormal": 0.0673397337740802,
+      "ks_effect_sqrt_n_d_lognormal": 1.4205332401672195,
+      "ks_effect_label_lognormal": "moderate",
+      "ks_d_gamma": 0.040730252639031794,
+      "ks_effect_sqrt_n_d_gamma": 0.8592056206854758,
+      "ks_effect_label_gamma": "small",
+      "convergence_diagnostic_label": "optimizer-convergence-not-adequacy",
+      "k_grid_policy": "SENSITIVITY_ONLY"
+    }
+  ],
+  "macro_neff_summary": {
+    "nhb_pune": {
+      "n_yoy": 27,
+      "mu_yoy_pct": 4.059244030763089,
+      "sigma_yoy_pct": 2.860446008434939,
+      "ar1_yoy": 0.8599262518005427,
+      "n_eff_mean": 2.033409226696008,
+      "n_eff_var": 4.043882301384066,
+      "se_ar": 0.09823004772702917,
+      "dlog_annualized_sd_pct": 1.922565402228116
+    },
+    "nhb_pcmc": {
+      "n_yoy": 27,
+      "mu_yoy_pct": 2.346141635784653,
+      "sigma_yoy_pct": 2.95590501083879,
+      "ar1_yoy": 0.9220565256557667,
+      "n_eff_mean": 1.0949073449212403,
+      "n_eff_var": 2.186219507061526,
+      "se_ar": 0.07448881683293797,
+      "dlog_annualized_sd_pct": 1.9527251763180935
+    },
+    "nhb_chakan": {
+      "n_yoy": 27,
+      "mu_yoy_pct": 2.0310861844423616,
+      "sigma_yoy_pct": 4.194369272650584,
+      "ar1_yoy": 0.874571631851366,
+      "n_eff_mean": 1.8065812383325546,
+      "n_eff_var": 3.597058432392024,
+      "se_ar": 0.09331834418544162,
+      "dlog_annualized_sd_pct": 2.802765737122556
+    },
+    "rbi_pune": {
+      "n_yoy": 14,
+      "mu_yoy_pct": 3.8638710667353426,
+      "sigma_yoy_pct": 2.683435356137628,
+      "ar1_yoy": 0.016457052911345495,
+      "n_eff_mean": 13.546663107705482,
+      "n_eff_var": 13.99241868474766,
+      "se_ar": 0.2672250476670865,
+      "dlog_annualized_sd_pct": 4.329908896533338
+    }
+  },
+  "diagnostics": [
+    {
+      "check": "optimizer-convergence-not-adequacy (Phase 1 hardening)",
+      "status": "REPORT",
+      "metric": "Renamed from adequacy check; Student-t bounded to df <= 100"
+    },
+    {
+      "check": "Student-t df cap reached (approx_normal_log_scale)",
+      "status": "REPORT",
+      "metric": "Shops_RENT, Houses_RENT"
+    },
+    {
+      "check": "Full-sample EB leakage guard",
+      "status": "PASS",
+      "metric": "All rows tagged DO_NOT_JOIN_FULL_SAMPLE_INTO_CV; fold-safe eb_shrink() provided"
+    },
+    {
+      "check": "Phase 1 yield k-grid sensitivity classification",
+      "status": "REPORT",
+      "metric": "SENSITIVITY_ONLY"
+    },
+    {
+      "check": "Within-locality dispersion provenance",
+      "status": "PASS",
+      "metric": "COMPUTED_FROM_10_13_MODEL_READY_ONLY_SUPERSEDES_V1_PIPE"
+    },
+    {
+      "check": "Aundh shops ecological implied-yield shrinkage sanity",
+      "status": "REPORT",
+      "metric": "raw=10.41% -> EB(pooled)=5.43%, EB(local)=5.56%"
+    },
+    {
+      "check": "NHB macro effective sample size warning",
+      "status": "WARN",
+      "metric": "n_eff_mean: Pune=2.03, PCMC=1.09, Chakan=1.81"
+    }
+  ]
+}

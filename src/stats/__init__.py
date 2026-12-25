@@ -19,6 +19,15 @@ from src.stats.phase1_dgp_priors import (
     fit_maharera_bayesian_priors,
     run_phase1_dgp_audit,
 )
+from src.stats.phase1_5_calibration_priors import (
+    compute_ar1_neff,
+    compute_eb_log_yield,
+    compute_within_locality_dispersion,
+    eb_shrink,
+    fit_dl_eb_variance_decomposition,
+    harden_phase1_distribution_audit,
+    run_phase1_5_calibration,
+)
 
 __all__ = [
     "MAHARERA_CONSISTENCY_COLS",
@@ -27,15 +36,22 @@ __all__ = [
     "audit_macro_cycles_and_rates",
     "audit_price_rent_distributions",
     "classify_deed_recency",
+    "compute_ar1_neff",
     "compute_dataset_fingerprints",
+    "compute_eb_log_yield",
+    "compute_within_locality_dispersion",
     "deduplicate_maharera_by_pincode",
+    "eb_shrink",
+    "fit_dl_eb_variance_decomposition",
     "fit_maharera_bayesian_priors",
+    "harden_phase1_distribution_audit",
     "load_asset_model_ready",
     "load_locality_features_safe",
     "load_macro_quarterly",
     "load_market_summary_reference",
     "load_safe_feature_allowlist",
     "resolve_final_dataset_dir",
+    "run_phase1_5_calibration",
     "run_phase1_dgp_audit",
     "validate_phase1_inputs",
 ]

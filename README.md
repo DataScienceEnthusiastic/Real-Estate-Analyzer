@@ -54,24 +54,33 @@ Every statutory rule, tax parameter, market proxy, and scenario shock is loaded 
 
 Locality data (`data/pune_locality_master_v3.csv`, 43 localities) carries per-field source URLs and source counts for Ready Reckoner rates and appreciation; unit-level market data, macro constants, and zone-risk tables follow the same pattern. Details: [docs/assumptions.md](docs/assumptions.md)
 
-## Architecture
+## Architecture (Two-Pillar Design)
 
-Calculation, validation, assumptions, data confidence, and audit tracing are separated from the Streamlit UI:
+Calculation, validation, assumptions, data confidence, and audit tracing are separated from the Streamlit UI, and statistical calibration lives cleanly in its own read-only pillar:
+
+- **Pillar 1 — Deterministic Underwriting Engine (`src/engine/`):** Multi-asset statutory costs, LTV/EMI/Pre-EMI, tax estimates, cash-flow ledger, IRR/XIRR, decision gates, and vectorized batch simulator (`run_monte_carlo_batch`).
+- **Pillar 2 — Statistical & Calibration Layer (`src/stats/`):** Read-only ingestion of `pune-final-datasets/`, distribution diagnostics, Empirical Bayes shrinkage priors, DerSimonian-Laird variance decomposition, and macro effective-sample-size audits.
+- **Outputs-as-Evidence Policy:** Artifacts written to `outputs/pillar2/phase1/` and `outputs/pillar2/phase1_5/` (CSVs, JSON priors, Markdown summaries, diagnostic PNGs) serve as reproducible audit evidence pinned by SHA-256 input fingerprints, RNG seeds, and library versions — they are **never** silently joined into cross-validation folds or treated as causal forecasts.
 
 ```text
 app.py                     # Streamlit dashboard (UI only)
 src/
-├── engine/                # Pure calculation core
+├── engine/                # Pillar 1: pure deterministic calculation core
 │   ├── acquisition.py     #   stamp duty, RR floor, GST, TDS, fees
-│   ├── debt.py            #   RBI LTV caps, EMI
+│   ├── debt.py            #   RBI / commercial / plot LTV caps, EMI
 │   ├── pre_emi.py         #   construction-tranche Pre-EMI interest
-│   ├── operations.py      #   rent, vacancy, NOI
+│   ├── operations.py      #   rent, vacancy, NOI, land/structure split
 │   ├── tax.py             #   Section 24/71B, estimated tax impact
 │   ├── exit.py            #   sale proceeds, capital-gains tax
 │   ├── cashflow_ledger.py #   dated monthly ledger (reconciles to annual)
 │   ├── returns.py         #   IRR / XIRR solvers
 │   ├── benchmarks.py      #   SBI FD & Nifty 50 TRI parity benchmarks
+│   ├── batch_runner.py    #   NumPy-vectorized multi-path simulator
 │   └── underwriting.py    #   scenario matrix + gate orchestration
+├── stats/                 # Pillar 2: statistical priors & hardening
+│   ├── data_loader_v2.py  #   read-only loaders for pune-final-datasets/
+│   ├── phase1_dgp_priors.py           # Phase 1 DGP, Bayes, macro audits
+│   └── phase1_5_calibration_priors.py # Phase 1.5 DL EB, yield, dispersion
 ├── decision_gates.py      # 4-gate GO / CAUTION / NO-GO engine
 ├── recommender.py         # All-Zones micro-market finder (Top 3 of 43)
 ├── assumptions/           # AssumptionRegistry over data/assumptions/*.yaml
@@ -79,15 +88,18 @@ src/
 ├── validation/            # input validation
 ├── audit/                 # trace + report generation
 ├── explainer.py           # glass-box formula proofs
-├── export_engine.py       # CSV audit export
+├── export_engine.py       # CSV / Excel audit export
 └── pdf_generator.py       # PDF memorandum export
 data/
-├── assumptions/           # statutory, tax, market, scenario, profile YAMLs
+├── assumptions/           # statutory, tax, market, scenario, profile, stochastic YAMLs
 ├── pune_locality_master_v3.csv   # 43 localities, sourced RR/appreciation
 ├── pune_unit_market_data_v3.csv  # unit-level price/rent medians
 ├── pune_macro_constants_v2.csv   # sourced macro parameters
 └── pune_zone_risk_v2.csv         # liquidity / delay / vacancy by zone
-tests/                     # unit + baseline tests for the engine
+pune-final-datasets/       # read-only cleaned multi-asset & macro datasets
+scripts/                   # CLI runners for Pillar 2 Phases 1 and 1.5
+outputs/pillar2/           # reproducible audit evidence (CSVs, JSON, MD, PNGs)
+tests/                     # unit + baseline + stats invariant tests
 docs/                      # assumptions, methodology, model risk
 ```
 

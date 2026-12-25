@@ -1,0 +1,259 @@
+# Pillar 2 Stochastic Calibration Priors & Scenario Assumptions
+#
+# EXPLICIT STATISTICAL WARNING (READ BEFORE USE):
+# - `sigma_yoy` below is the sample SD of overlapping 4-quarter changes on 4Q moving-average
+#   indices (NHB RESIDEX) or quarterly readings (RBI HPI). It is NOT i.i.d. annual volatility.
+# - Effective sample sizes (`n_eff_mean`, `n_eff_var`) under AR(1) persistence are extremely small
+#   for NHB corridors (n_eff_mean ~ 1.1 to 2.0). Always run scenario stress multipliers {0.75, 1.0, 1.5}x.
+# - Raw NHB YoY vs. Repo correlation (0.795) is COVID-regime confounded and MUST NEVER be used.
+# - Every entry without a verified empirical source is marked `source: ASSUMPTION`, `confidence: low`.
+
+appreciation_corridors:
+  value:
+    warning_overlapping_4q_volatility: >-
+      sigma_yoy is the sample SD of overlapping 4-quarter changes (NOT i.i.d. annual volatility).
+      NHB RESIDEX indices are 4-quarter moving averages; even annualized log-increment SD (sd_dlog_ann)
+      remains smoothed. Use sigma_scenario_multipliers {0.75, 1.0, 1.5}x for stress testing.
+    sigma_scenario_multipliers: [0.75, 1.0, 1.5]
+    nhb_pune:
+      segment_scope: "nhb_segment_id == 2 (2018-Q2 to 2025-Q4)"
+      n_yoy: 27
+      mu_yoy_pct: 4.0592
+      sigma_yoy_pct: 2.8604
+      ar1_yoy: 0.8599
+      n_eff_mean: 2.033
+      n_eff_var: 4.044
+      se_ar1: 0.0982
+      dlog_n: 30
+      dlog_annualized_sd_pct: 1.9226
+      dlog_ar1: 0.4596
+      derivation_note: >-
+        Quarterly log-increment SD * sqrt(4) = 1.92% on 4Q moving-average index (still smoothed;
+        do not assume unsmoothed spot volatility).
+    nhb_pcmc:
+      segment_scope: "nhb_segment_id == 2 (2018-Q2 to 2025-Q4)"
+      n_yoy: 27
+      mu_yoy_pct: 2.3461
+      sigma_yoy_pct: 2.9559
+      ar1_yoy: 0.9221
+      n_eff_mean: 1.095
+      n_eff_var: 2.186
+      se_ar1: 0.0745
+      dlog_n: 30
+      dlog_annualized_sd_pct: 1.9527
+      dlog_ar1: 0.5482
+      derivation_note: >-
+        Quarterly log-increment SD * sqrt(4) = 1.95% on 4Q moving-average index (still smoothed;
+        n_eff_mean = 1.10 indicates extreme estimation uncertainty).
+    nhb_chakan:
+      segment_scope: "nhb_segment_id == 2 (2018-Q2 to 2025-Q4)"
+      n_yoy: 27
+      mu_yoy_pct: 2.0311
+      sigma_yoy_pct: 4.1944
+      ar1_yoy: 0.8746
+      n_eff_mean: 1.807
+      n_eff_var: 3.597
+      se_ar1: 0.0933
+      dlog_n: 30
+      dlog_annualized_sd_pct: 2.8028
+      dlog_ar1: 0.4923
+      derivation_note: >-
+        Quarterly log-increment SD * sqrt(4) = 2.80% on 4Q moving-average index (still smoothed;
+        reflects peripheral industrial corridor cyclicality).
+    rbi_pune:
+      segment_scope: "continuous_all_quarters (2022-Q2 to 2026-Q3)"
+      n_yoy: 14
+      mu_yoy_pct: 3.8639
+      sigma_yoy_pct: 2.6834
+      ar1_yoy: 0.0165
+      n_eff_mean: 13.547
+      n_eff_var: 13.992
+      se_ar1: 0.2672
+      dlog_n: 17
+      dlog_annualized_sd_pct: 4.3299
+      dlog_ar1: -0.6063
+      derivation_note: >-
+        Raw quarterly index exhibits negative QoQ autocorrelation (-0.61) indicative of quarterly
+        transaction-mix bounce; sigma_yoy (2.68%) and dlog_annualized_sd (4.33%) should both be
+        wrapped with {0.75, 1.0, 1.5}x scenario multipliers.
+  unit: pct_and_dimensionless
+  source: pune-final-datasets/09_macro_quarterly_clean.csv (empirical descriptive stats; volatility scaling is ASSUMPTION)
+  confidence: low
+  override_allowed: true
+  notes: >-
+    NHB corridors have tiny AR(1)-adjusted n_eff_mean (1.10 to 2.03). Treat corridor parameters
+    as scenario anchors with {0.75, 1.0, 1.5}x dispersion bands, never as precise forecasts.
+
+locality_to_corridor_mapping:
+  value:
+    rationale: >-
+      Maps all 43 Pune localities to the closest NHB RESIDEX corridor using jurisdiction and taluka:
+      Khed taluka / industrial Chakan belt -> nhb_chakan; PCMC municipal limits -> nhb_pcmc;
+      PMC / Cantonment / Haveli-Mulshi IT-residential fringe -> nhb_pune.
+    sensitivity_note: >-
+      Peripheral fringe areas (Hinjewadi, Wagholi, Pirangut/Bhugaon, Wakad, Moshi/Charholi) sit on
+      jurisdictional boundaries; compare results against nhb_pcmc and nhb_pune in sensitivity runs.
+    mapping:
+      Camp: nhb_pune
+      Deccan/Erandwane: nhb_pune
+      Sadashiv/Narayan/Shaniwar Peth: nhb_pune
+      Shivajinagar/Model Colony: nhb_pune
+      Swargate/Salisbury Park: nhb_pune
+      Hadapsar/Magarpatta/Amanora: nhb_pune
+      Kalyani Nagar/Yerwada: nhb_pune
+      Koregaon Park: nhb_pune
+      Lohegaon: nhb_pune
+      Manjri: nhb_pune
+      Mundhwa/Keshav Nagar: nhb_pune
+      Viman Nagar/Kharadi/Wadgaon Sheri: nhb_pune
+      Vishrantwadi/Dhanori: nhb_pune
+      Wagholi: nhb_pune
+      Bibwewadi/Market Yard: nhb_pune
+      Dhankawadi/Balaji Nagar: nhb_pune
+      Katraj/Ambegaon: nhb_pune
+      Kondhwa/NIBM: nhb_pune
+      Sinhagad Road/Dhayari/Narhe: nhb_pune
+      Undri/Mohammed Wadi/Pisoli: nhb_pune
+      Wadgaon Bk/Anand Nagar: nhb_pune
+      Aundh: nhb_pune
+      Baner/Balewadi: nhb_pune
+      Hinjewadi: nhb_pcmc
+      Karve Nagar: nhb_pune
+      Kothrud: nhb_pune
+      Mahalunge: nhb_pune
+      Pashan/Bavdhan: nhb_pune
+      Pirangut/Bhugaon: nhb_pune
+      Wakad: nhb_pcmc
+      Warje: nhb_pune
+      Akurdi: nhb_pcmc
+      Bhosari: nhb_pcmc
+      Chakan: nhb_chakan
+      Chikhali: nhb_pcmc
+      Chinchwad East: nhb_pcmc
+      Kalewadi/Rahatani: nhb_pcmc
+      Moshi/Charholi: nhb_pcmc
+      Nigdi/Pradhikaran: nhb_pcmc
+      Pimple Saudagar/Pimple Nilakh: nhb_pcmc
+      Pimpri: nhb_pcmc
+      Ravet/Punawale/Kiwale: nhb_pcmc
+      Tathawade/Thergaon: nhb_pcmc
+  unit: corridor_id
+  source: ASSUMPTION (mapped from pune-final-datasets/01_locality_features_model_safe.csv jurisdiction and taluka)
+  confidence: low
+  override_allowed: true
+  notes: >-
+    Hinjewadi (PMRDA_Rural, Mulshi) and Wakad (PCMC, Mulshi) are mapped to nhb_pcmc due to PCMC/IT
+    corridor co-movement; switch to nhb_pune for boundary sensitivity testing.
+
+repo_to_sbi_passthrough_first_diff:
+  value:
+    specification: "d_SBI_t = intercept + beta_0 * d_Repo_t + beta_1 * d_Repo_{t-1} + eps_t"
+    n: 31
+    d_repo_lag0_coef: 0.566
+    d_repo_lag0_hac_se: 0.155
+    d_repo_lag1_coef: 0.238
+    d_repo_lag1_hac_se: 0.124
+    cumulative_2q_passthrough: 0.804
+    r2: 0.663
+    durbin_watson: 2.384
+    hac_maxlags: 4
+    levels_spec_status: "SPURIOUS_NON_STATIONARY_DO_NOT_USE"
+    levels_lag0_durbin_watson_warning: 0.328
+  unit: pp_per_pp
+  source: outputs/pillar2/phase1/phase1_priors.json (first-difference OLS + Newey-West HAC, maxlags=4)
+  confidence: medium
+  override_allowed: true
+  notes: >-
+    Use ONLY the first-difference specification for mortgage rate shock transmission. Levels
+    regression (DW = 0.328) suffers severe serial correlation / non-stationarity and is flagged spurious.
+
+macro_factor_correlations:
+  value:
+    scenario_grid:
+      low_stress:
+        corr_appr_rent_growth: 0.20
+        corr_appr_loan_rate: 0.00
+        corr_appr_vacancy: -0.15
+        corr_appr_exit_discount: -0.20
+      base_assumption:
+        corr_appr_rent_growth: 0.40
+        corr_appr_loan_rate: -0.20
+        corr_appr_vacancy: -0.35
+        corr_appr_exit_discount: -0.40
+      tightening_stress:
+        corr_appr_rent_growth: 0.55
+        corr_appr_loan_rate: -0.45
+        corr_appr_vacancy: -0.55
+        corr_appr_exit_discount: -0.60
+    prohibited_raw_nhb_repo_corr: 0.795
+    prohibited_flag: "COVID_REGIME_CONFOUNDED_NEVER_USE"
+  unit: pearson_correlation
+  source: ASSUMPTION
+  confidence: low
+  override_allowed: true
+  notes: >-
+    No multi-cycle micro-market dataset exists to estimate structural joint correlations.
+    Raw NHB Pune YoY vs. Repo correlation (0.795) is COVID-regime confounded and MUST NEVER be used.
+
+rent_escalation_pct:
+  value:
+    base: 0.05
+    scenario_grid: [0.03, 0.05, 0.07]
+    annual_sd_assumption: 0.015
+  unit: fraction_per_year
+  source: ASSUMPTION
+  confidence: low
+  override_allowed: true
+  notes: Placeholder Indian residential leave-and-license escalation grid; no empirical Pune longitudinal rent panel exists.
+
+vacancy_months_scaled_beta:
+  value:
+    scale_months: 12.0
+    zone_anchors:
+      Central: {mean_months: 1.25, concentration_k: 12.0, scenario_grid_months: [0.5, 1.25, 3.5]}
+      East: {mean_months: 1.00, concentration_k: 12.0, scenario_grid_months: [0.5, 1.0, 2.5]}
+      West: {mean_months: 1.00, concentration_k: 12.0, scenario_grid_months: [0.5, 1.0, 2.5]}
+      South: {mean_months: 1.50, concentration_k: 10.0, scenario_grid_months: [0.5, 1.5, 4.0]}
+      North_PCMC: {mean_months: 1.00, concentration_k: 12.0, scenario_grid_months: [0.5, 1.0, 3.0]}
+    parameterization: "alpha = (mean/scale)*k, beta = (1 - mean/scale)*k; draw * 12 months"
+  unit: months_per_year
+  source: ASSUMPTION (anchored to existing data/pune_zone_risk_v2.csv UNDERWRITING_ASSUMPTION values)
+  confidence: low
+  override_allowed: true
+  notes: No empirical Pune tenant-vacancy log exists; treat zone anchors as scenario inputs only.
+
+exit_discount_scaled_beta:
+  value:
+    max_discount_scale: 0.30
+    by_liquidity_tier:
+      high: {mean_discount: 0.03, concentration_k: 14.0, stress_anchor: 0.05, scenario_grid: [0.00, 0.03, 0.08]}
+      medium: {mean_discount: 0.05, concentration_k: 12.0, stress_anchor: 0.08, scenario_grid: [0.00, 0.05, 0.12]}
+      low: {mean_discount: 0.08, concentration_k: 10.0, stress_anchor: 0.12, scenario_grid: [0.02, 0.08, 0.18]}
+    parameterization: "alpha = (mean/scale)*k, beta = (1 - mean/scale)*k; draw * max_discount_scale"
+  unit: fraction_haircut
+  source: ASSUMPTION (stress anchors aligned with existing data/pune_zone_risk_v2.csv)
+  confidence: low
+  override_allowed: true
+  notes: Forced-liquidation discount depends on individual property urgency and buyer pool depth.
+
+uc_delay_hurdle_proxy:
+  value:
+    scope: "PINCODE_AGGREGATE_HURDLE_PROXY_NOT_PROJECT_SURVIVAL_HAZARD"
+    p_delay_model: "Beta-Binomial MLE on (extended + lapsed) / total across 40 unique MahaRERA pincodes"
+    bb_alpha: 18.8614
+    bb_beta: 43.0321
+    bb_prior_mean: 0.3047
+    bb_prior_effective_n: 61.89
+    pooled_raw_rate: 0.2924
+    severity_model: "Gamma(floc=0) fitted on 39 positive pincode median reported delays"
+    severity_gamma_shape: 6.2934
+    severity_gamma_scale: 4.7651
+    severity_positive_median_months: 27.99
+  unit: probability_and_months
+  source: pune-final-datasets/01_locality_features_model_safe.csv (MahaRERA pincode aggregates; hurdle mapping is ASSUMPTION)
+  confidence: low
+  override_allowed: true
+  notes: >-
+    PINCODE_AGGREGATE_HURDLE_PROXY_NOT_PROJECT_SURVIVAL_HAZARD. Uses pincode-level extended+lapsed
+    project shares as a proxy probability of delay; do NOT interpret as an individual RERA project
+    survival hazard or censoring-adjusted delay distribution.
