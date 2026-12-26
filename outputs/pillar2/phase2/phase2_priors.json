@@ -1,0 +1,1068 @@
+{
+  "metadata": {
+    "generated_at_utc": "2026-12-26T06:30:03.443531+00:00",
+    "dataset_fingerprints_sha256": {
+      "01_locality_features_model_safe.csv": "c607889afb7cf44bfa7ef2932894d6e7eb86583debf8920506897683a457c4a7",
+      "08_locality_market_summary.csv": "ff20f271fab50bd9203a7dc58d4ee409d87545624c593195e672eb96bdf2eece",
+      "09_macro_quarterly_clean.csv": "b7dee10bac5fc9281bdf906661b998ed670f11bf8aa947f9125ba55106beb309",
+      "10_flats_model_ready_ONLY.csv": "2d6bb214c1ef95f120ece4ac1e8391e1b3e2a9fecde0006c69c7b5d7db83b8c0",
+      "11_shops_model_ready_ONLY.csv": "fa78acf915e7c7fff6c5cd2c004fc990b2a7f41ba67fd3f0d89ffdc5892d14f7",
+      "12_houses_model_ready_ONLY.csv": "1a89d280f14607984c8305362b4f0b6df9d4c953a36ae78cf96fa19e44944ed1",
+      "13_plots_model_ready_ONLY.csv": "8a2d01b6877b74f132d8eafc4d82ace0ee732d5bb1686f06571b163c273319df",
+      "18_safe_feature_allowlist.csv": "f7fa4953c82d7b175e576608a0f36ccf5863c597a1046ef9c639762819c418b9"
+    },
+    "packages": {
+      "python": "3.11.9",
+      "platform": "Windows-10-10.0.26300-SP0",
+      "numpy": "2.4.6",
+      "scipy": "1.17.1",
+      "pandas": "3.1.0",
+      "statsmodels": "0.14.6",
+      "sklearn": "1.6.1",
+      "matplotlib": "3.11.2",
+      "yaml": "6.0.3"
+    },
+    "seed": 42,
+    "cv_policy": "LOCALITY_GROUPED_5FOLD_ONLY_RANDOM_KFOLD_BANNED",
+    "trap_z_thresholds": [
+      -0.8,
+      -1.0,
+      -1.25
+    ],
+    "policy_trust_thresholds": {
+      "label": "POLICY",
+      "abstain_cv_mape_pct": 65.0,
+      "low_cv_mape_pct": 40.0,
+      "medium_cv_mape_pct": 25.0,
+      "abstain_min_n_local": 3,
+      "low_min_n_local": 6,
+      "medium_min_n_local": 15,
+      "flag_thin_n_lt": 5,
+      "flag_wide_band_ratio_gt": 2.2,
+      "flag_basis_mix_share_gt": 0.25,
+      "flag_reg_share_gt": 0.25,
+      "flag_maharera_risk_ge": 65.0,
+      "flag_maharera_lapsed_ge": 0.25,
+      "flag_plot_unknown_na_share_gt": 0.75
+    }
+  },
+  "verified_phase1_5_inputs": {
+    "eb_tau_ref": {
+      "Flats_SALE_recent": 0.295,
+      "Flats_RENT": 0.25,
+      "Shops_SALE": 0.354,
+      "Shops_RENT": 0.382,
+      "Houses_RENT": 0.283,
+      "Plots_SALE": 0.635
+    },
+    "within_locality_median_log_sd_ref": {
+      "Flats_SALE_recent": 0.2761,
+      "Flats_RENT": 0.2286,
+      "Shops_SALE": 0.4591,
+      "Shops_RENT": 0.4101,
+      "Houses_SALE_builtup": 0.4628,
+      "Houses_RENT": 0.3472,
+      "Plots_SALE": 0.5329
+    },
+    "ask_to_close_flats_ecological_ref": {
+      "ratio": 0.799,
+      "ci95": [
+        0.724,
+        0.878
+      ],
+      "n_localities": 29
+    }
+  },
+  "houses_total_price_sensitivity": {
+    "n_builtup_primary": 209,
+    "n_missing_builtup_excluded": 90,
+    "n_total_sensitivity": 299,
+    "ridge_mape_pct": 55.33581933609797,
+    "ridge_mdape_pct": 35.45804284102977,
+    "ridge_r2_log": 0.6079907637002999
+  },
+  "basis_sensitivity_by_segment": {
+    "Flats_SALE_recent": {
+      "primary_basis": "RERA_CARPET",
+      "n_unknown_basis": 33,
+      "n_single_basis": 561,
+      "single_basis_mape_pct": 22.11488593074772
+    },
+    "Flats_RENT": {
+      "primary_basis": "RERA_CARPET",
+      "n_unknown_basis": 38,
+      "n_single_basis": 208,
+      "single_basis_mape_pct": 28.338033154513965
+    },
+    "Shops_SALE": {
+      "primary_basis": "RERA_CARPET",
+      "n_unknown_basis": 0,
+      "n_single_basis": 300,
+      "single_basis_mape_pct": 48.96384969345408
+    },
+    "Shops_RENT": {
+      "primary_basis": "RERA_CARPET",
+      "n_unknown_basis": 0,
+      "n_single_basis": 203,
+      "single_basis_mape_pct": 64.44266441524995
+    },
+    "Houses_SALE_builtup": {
+      "primary_basis": "BUILTUP_AREA",
+      "n_unknown_basis": 0,
+      "n_single_basis": 209,
+      "single_basis_mape_pct": 56.76607841023492
+    },
+    "Houses_RENT": {
+      "primary_basis": "BUILTUP_AREA",
+      "n_unknown_basis": 0,
+      "n_single_basis": 90,
+      "single_basis_mape_pct": 37.182968763196996
+    },
+    "Plots_SALE": {
+      "primary_basis": "PLOT_AREA",
+      "n_unknown_basis": 0,
+      "n_single_basis": 445,
+      "single_basis_mape_pct": 100.65084895747167
+    }
+  },
+  "se_comparison_by_segment": {
+    "Flats_SALE_recent": {
+      "n_obs": 928,
+      "n_params": 39,
+      "n_clusters": 43,
+      "median_hc3_to_naive_se_ratio": 1.0160235840259877,
+      "median_cluster_to_naive_se_ratio": 1.3733071554311773,
+      "observation_type_effect": {
+        "applicable": true,
+        "term": "observation_type_VERIFIED_LISTING",
+        "coef_log": 0.10004134446009501,
+        "ratio_pct_diff": 10.521661171515117,
+        "ratio_multiplier": 1.1052166117151512,
+        "se_naive": 0.031558806405440516,
+        "se_hc3": 0.034731205731892686,
+        "se_cluster": 0.04058921557078375,
+        "n_clusters": 43,
+        "ci95_low_log_cluster": 0.018128991184942836,
+        "ci95_high_log_cluster": 0.18195369773524717,
+        "ci95_low_ratio_cluster": 1.0182943189094147,
+        "ci95_high_ratio_cluster": 1.1995586503117686,
+        "p_naive": 0.0015765166202266652,
+        "p_hc3": 0.004066462755139135,
+        "p_cluster": 0.017884686098014003,
+        "prediction_basis_note": "Term 'observation_type_VERIFIED_LISTING' compares ASKING vs REGISTERED_TRANSACTION (implied registered/asking multiplier=0.905). Predictions issued strictly on ASKING basis (observation_type=VERIFIED_LISTING)."
+      }
+    },
+    "Flats_RENT": {
+      "n_obs": 501,
+      "n_params": 38,
+      "n_clusters": 43,
+      "median_hc3_to_naive_se_ratio": 1.0361090796894796,
+      "median_cluster_to_naive_se_ratio": 1.11115908609524,
+      "observation_type_effect": {
+        "applicable": true,
+        "term": "observation_type_VERIFIED_LISTING",
+        "coef_log": -0.002878610271264204,
+        "ratio_pct_diff": -0.2874471045409166,
+        "ratio_multiplier": 0.9971255289545908,
+        "se_naive": 0.053652469932612856,
+        "se_hc3": 0.06174067429953204,
+        "se_cluster": 0.05966116735752651,
+        "n_clusters": 43,
+        "ci95_low_log_cluster": -0.12327972048427747,
+        "ci95_high_log_cluster": 0.11752249994174906,
+        "ci95_low_ratio_cluster": 0.8840163504916388,
+        "ci95_high_ratio_cluster": 1.1247069354995787,
+        "p_naive": 0.9572348059792145,
+        "p_hc3": 0.9628327946598796,
+        "p_cluster": 0.9617462640676233,
+        "prediction_basis_note": "Term 'observation_type_VERIFIED_LISTING' compares ASKING vs REGISTERED_TRANSACTION (implied registered/asking multiplier=1.003). Predictions issued strictly on ASKING basis (observation_type=VERIFIED_LISTING)."
+      }
+    },
+    "Shops_SALE": {
+      "n_obs": 342,
+      "n_params": 31,
+      "n_clusters": 43,
+      "median_hc3_to_naive_se_ratio": 1.0909727717732438,
+      "median_cluster_to_naive_se_ratio": 0.9872808151406184,
+      "observation_type_effect": {
+        "applicable": false
+      }
+    },
+    "Shops_RENT": {
+      "n_obs": 215,
+      "n_params": 30,
+      "n_clusters": 43,
+      "median_hc3_to_naive_se_ratio": 1.0824721585326273,
+      "median_cluster_to_naive_se_ratio": 0.9020339219420414,
+      "observation_type_effect": {
+        "applicable": false
+      }
+    },
+    "Houses_SALE_builtup": {
+      "n_obs": 209,
+      "n_params": 32,
+      "n_clusters": 43,
+      "median_hc3_to_naive_se_ratio": 1.1260315484927557,
+      "median_cluster_to_naive_se_ratio": 1.1412063620059305,
+      "observation_type_effect": {
+        "applicable": false
+      }
+    },
+    "Houses_RENT": {
+      "n_obs": 129,
+      "n_params": 33,
+      "n_clusters": 43,
+      "median_hc3_to_naive_se_ratio": 1.1877802435117562,
+      "median_cluster_to_naive_se_ratio": 0.6253412587120808,
+      "observation_type_effect": {
+        "applicable": false
+      }
+    },
+    "Plots_SALE": {
+      "n_obs": 445,
+      "n_params": 25,
+      "n_clusters": 38,
+      "median_hc3_to_naive_se_ratio": 1.0384894885575644,
+      "median_cluster_to_naive_se_ratio": 0.9961273966625532,
+      "observation_type_effect": {
+        "applicable": false
+      }
+    }
+  },
+  "temporal_holdout_by_segment": {
+    "Flats_SALE_recent": {
+      "status": "EVALUATED_SMALL_TRAIN_N_WARNING",
+      "train_period": "2024-2025 REGISTERED_TRANSACTION",
+      "test_period": "2026 REGISTERED_TRANSACTION",
+      "n_train": 29,
+      "n_test": 103,
+      "mape_pct": 40.3359826205451,
+      "mdape_pct": 33.70173663110847,
+      "r2_log": -0.33753204209525545,
+      "rmse_log": 0.5497035247527192,
+      "mae_log": 0.4226108363214667
+    },
+    "Flats_RENT": {
+      "status": "TEMPORAL_NA_CROSS_SECTIONAL",
+      "reason": "No multi-year pre-2026 registered transaction history."
+    },
+    "Shops_SALE": {
+      "status": "TEMPORAL_NA_CROSS_SECTIONAL",
+      "reason": "No multi-year pre-2026 registered transaction history."
+    },
+    "Shops_RENT": {
+      "status": "TEMPORAL_NA_CROSS_SECTIONAL",
+      "reason": "No multi-year pre-2026 registered transaction history."
+    },
+    "Houses_SALE_builtup": {
+      "status": "TEMPORAL_NA_CROSS_SECTIONAL",
+      "reason": "No multi-year pre-2026 registered transaction history."
+    },
+    "Houses_RENT": {
+      "status": "TEMPORAL_NA_CROSS_SECTIONAL",
+      "reason": "No multi-year pre-2026 registered transaction history."
+    },
+    "Plots_SALE": {
+      "status": "TEMPORAL_NA_CROSS_SECTIONAL",
+      "reason": "No multi-year pre-2026 registered transaction history."
+    }
+  },
+  "spatial_and_influence_by_segment": {
+    "Flats_SALE_recent": {
+      "moran_idw": {
+        "k_3": {
+          "morans_i": -0.1946794145480383,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 0.086,
+          "k": 3.0
+        },
+        "k_5": {
+          "morans_i": -0.18140690444065558,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 0.039,
+          "k": 5.0
+        },
+        "k_8": {
+          "morans_i": -0.1506768134994927,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 0.029,
+          "k": 8.0
+        }
+      },
+      "top_influential": [
+        {
+          "row_idx": 822,
+          "locality_name": "Mundhwa/Keshav Nagar",
+          "cooks_d": 0.03286127481222347,
+          "leverage": 0.053119980319587215,
+          "resid_log": -1.1635349627471845
+        },
+        {
+          "row_idx": 152,
+          "locality_name": "Warje",
+          "cooks_d": 0.024928047291280692,
+          "leverage": 0.07248564087615589,
+          "resid_log": -0.8497868661390111
+        },
+        {
+          "row_idx": 374,
+          "locality_name": "Hadapsar/Magarpatta/Amanora",
+          "cooks_d": 0.02005778996690038,
+          "leverage": 0.031334876381838114,
+          "resid_log": -1.210800090098548
+        },
+        {
+          "row_idx": 749,
+          "locality_name": "Ravet/Punawale/Kiwale",
+          "cooks_d": 0.01855023243031056,
+          "leverage": 0.0654228728006742,
+          "resid_log": -0.7774925831147268
+        },
+        {
+          "row_idx": 153,
+          "locality_name": "Warje",
+          "cooks_d": 0.0178259211426472,
+          "leverage": 0.08144595508586824,
+          "resid_log": -0.6713781121996725
+        }
+      ]
+    },
+    "Flats_RENT": {
+      "moran_idw": {
+        "k_3": {
+          "morans_i": -0.16046750747468372,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 0.19,
+          "k": 3.0
+        },
+        "k_5": {
+          "morans_i": -0.1693705464569053,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 0.071,
+          "k": 5.0
+        },
+        "k_8": {
+          "morans_i": -0.12966524643277078,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 0.078,
+          "k": 8.0
+        }
+      },
+      "top_influential": [
+        {
+          "row_idx": 436,
+          "locality_name": "Koregaon Park",
+          "cooks_d": 0.07342795924300478,
+          "leverage": 0.1369964340964996,
+          "resid_log": 0.9405432728189416
+        },
+        {
+          "row_idx": 206,
+          "locality_name": "Koregaon Park",
+          "cooks_d": 0.04005460876474206,
+          "leverage": 0.10815154553420415,
+          "resid_log": 0.807962193832672
+        },
+        {
+          "row_idx": 16,
+          "locality_name": "Shivajinagar/Model Colony",
+          "cooks_d": 0.030746834480382738,
+          "leverage": 0.0824988738017911,
+          "resid_log": -0.8338211265377047
+        },
+        {
+          "row_idx": 204,
+          "locality_name": "Koregaon Park",
+          "cooks_d": 0.027562564103371948,
+          "leverage": 0.08144553324332472,
+          "resid_log": 0.7954651910316923
+        },
+        {
+          "row_idx": 351,
+          "locality_name": "Bhosari",
+          "cooks_d": 0.021223553095689213,
+          "leverage": 0.08041089936326082,
+          "resid_log": -0.7032917050445504
+        }
+      ]
+    },
+    "Shops_SALE": {
+      "moran_idw": {
+        "k_3": {
+          "morans_i": -0.34951826677443004,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 0.004,
+          "k": 3.0
+        },
+        "k_5": {
+          "morans_i": -0.2687638077157541,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 0.005,
+          "k": 5.0
+        },
+        "k_8": {
+          "morans_i": -0.1810236248868203,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 0.01,
+          "k": 8.0
+        }
+      },
+      "top_influential": [
+        {
+          "row_idx": 130,
+          "locality_name": "Camp",
+          "cooks_d": 0.06367740220944841,
+          "leverage": 0.13332312320800244,
+          "resid_log": -1.7373481790334413
+        },
+        {
+          "row_idx": 143,
+          "locality_name": "Shivajinagar/Model Colony",
+          "cooks_d": 0.039331051676771936,
+          "leverage": 0.30311460562665893,
+          "resid_log": 0.728140914328133
+        },
+        {
+          "row_idx": 57,
+          "locality_name": "Bhosari",
+          "cooks_d": 0.037978302934262125,
+          "leverage": 0.10867966613362348,
+          "resid_log": -1.5283301055601939
+        },
+        {
+          "row_idx": 257,
+          "locality_name": "Moshi/Charholi",
+          "cooks_d": 0.026030274514521737,
+          "leverage": 0.07956341848549471,
+          "resid_log": 1.5270956921431935
+        },
+        {
+          "row_idx": 0,
+          "locality_name": "Camp",
+          "cooks_d": 0.02590405437152464,
+          "leverage": 0.13427211427498079,
+          "resid_log": 1.1029659079865652
+        }
+      ]
+    },
+    "Shops_RENT": {
+      "moran_idw": {
+        "k_3": {
+          "morans_i": 0.0,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 1.0,
+          "k": 3.0
+        },
+        "k_5": {
+          "morans_i": 0.0,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 1.0,
+          "k": 5.0
+        },
+        "k_8": {
+          "morans_i": 0.0,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 1.0,
+          "k": 8.0
+        }
+      },
+      "top_influential": [
+        {
+          "row_idx": 200,
+          "locality_name": "Dhankawadi/Balaji Nagar",
+          "cooks_d": 0.13637627478357175,
+          "leverage": 0.42563800662375245,
+          "resid_log": 0.9139845950545524
+        },
+        {
+          "row_idx": 201,
+          "locality_name": "Dhankawadi/Balaji Nagar",
+          "cooks_d": 0.03639921696130022,
+          "leverage": 0.14518487427146773,
+          "resid_log": 1.203265605463451
+        },
+        {
+          "row_idx": 112,
+          "locality_name": "Aundh",
+          "cooks_d": 0.03341274272089615,
+          "leverage": 0.10625258739363466,
+          "resid_log": -1.408980796800268
+        },
+        {
+          "row_idx": 116,
+          "locality_name": "Kothrud",
+          "cooks_d": 0.029204219358468352,
+          "leverage": 0.126671532688099,
+          "resid_log": 1.1788671760047222
+        },
+        {
+          "row_idx": 183,
+          "locality_name": "Mundhwa/Keshav Nagar",
+          "cooks_d": 0.0277343454667387,
+          "leverage": 0.11148808925738274,
+          "resid_log": -1.245839076914824
+        }
+      ]
+    },
+    "Houses_SALE_builtup": {
+      "moran_idw": {
+        "k_3": {
+          "morans_i": -0.12297933579221243,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 0.321,
+          "k": 3.0
+        },
+        "k_5": {
+          "morans_i": -0.16564899349818532,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 0.061,
+          "k": 5.0
+        },
+        "k_8": {
+          "morans_i": -0.14683627444489217,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 0.035,
+          "k": 8.0
+        }
+      },
+      "top_influential": [
+        {
+          "row_idx": 33,
+          "locality_name": "Pirangut/Bhugaon",
+          "cooks_d": 0.056406810019081,
+          "leverage": 0.22651824458521116,
+          "resid_log": -1.1284449112853494
+        },
+        {
+          "row_idx": 194,
+          "locality_name": "Bibwewadi/Market Yard",
+          "cooks_d": 0.04731444481526943,
+          "leverage": 0.174346907846389,
+          "resid_log": 1.2574869114066782
+        },
+        {
+          "row_idx": 119,
+          "locality_name": "Aundh",
+          "cooks_d": 0.04516404491141056,
+          "leverage": 0.1671524496119532,
+          "resid_log": 1.2656734421353892
+        },
+        {
+          "row_idx": 75,
+          "locality_name": "Mundhwa/Keshav Nagar",
+          "cooks_d": 0.04326593220459571,
+          "leverage": 0.2075871871448704,
+          "resid_log": 1.0576460747384218
+        },
+        {
+          "row_idx": 8,
+          "locality_name": "Sadashiv/Narayan/Shaniwar Peth",
+          "cooks_d": 0.039442417178254856,
+          "leverage": 0.1156445527472987,
+          "resid_log": -1.509948510480008
+        }
+      ]
+    },
+    "Houses_RENT": {
+      "moran_idw": {
+        "k_3": {
+          "morans_i": 0.0,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 1.0,
+          "k": 3.0
+        },
+        "k_5": {
+          "morans_i": 0.0,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 1.0,
+          "k": 5.0
+        },
+        "k_8": {
+          "morans_i": 0.0,
+          "expected_i": -0.023809523809523808,
+          "p_perm": 1.0,
+          "k": 8.0
+        }
+      },
+      "top_influential": [
+        {
+          "row_idx": 0,
+          "locality_name": "Camp",
+          "cooks_d": 0.08617290192072634,
+          "leverage": 0.39196988437502384,
+          "resid_log": -0.6034347693813458
+        },
+        {
+          "row_idx": 106,
+          "locality_name": "Kalyani Nagar/Yerwada",
+          "cooks_d": 0.07466287447911528,
+          "leverage": 0.26657430381785263,
+          "resid_log": 0.8215718759469235
+        },
+        {
+          "row_idx": 119,
+          "locality_name": "Wagholi",
+          "cooks_d": 0.06890336624000964,
+          "leverage": 0.3055166769599818,
+          "resid_log": -0.6980890268105857
+        },
+        {
+          "row_idx": 78,
+          "locality_name": "Pirangut/Bhugaon",
+          "cooks_d": 0.06322282013559179,
+          "leverage": 0.6788914561304764,
+          "resid_log": 0.2074124649827458
+        },
+        {
+          "row_idx": 111,
+          "locality_name": "Vishrantwadi/Dhanori",
+          "cooks_d": 0.05346871683579866,
+          "leverage": 0.25612097892812224,
+          "resid_log": -0.7194089664563621
+        }
+      ]
+    },
+    "Plots_SALE": {
+      "moran_idw": {
+        "k_3": {
+          "morans_i": -0.37184951892710105,
+          "expected_i": -0.02702702702702703,
+          "p_perm": 0.003,
+          "k": 3.0
+        },
+        "k_5": {
+          "morans_i": -0.2539878621774418,
+          "expected_i": -0.02702702702702703,
+          "p_perm": 0.006,
+          "k": 5.0
+        },
+        "k_8": {
+          "morans_i": -0.19377616392449898,
+          "expected_i": -0.02702702702702703,
+          "p_perm": 0.007,
+          "k": 8.0
+        }
+      },
+      "top_influential": [
+        {
+          "row_idx": 164,
+          "locality_name": "Viman Nagar/Kharadi/Wadgaon Sheri",
+          "cooks_d": 0.04217509046838528,
+          "leverage": 0.05030890959669134,
+          "resid_log": -3.1531940714983016
+        },
+        {
+          "row_idx": 365,
+          "locality_name": "Pimple Saudagar/Pimple Nilakh",
+          "cooks_d": 0.03937224259555777,
+          "leverage": 0.05627586436927678,
+          "resid_log": -2.8624758397462067
+        },
+        {
+          "row_idx": 366,
+          "locality_name": "Tathawade/Thergaon",
+          "cooks_d": 0.03545952751817327,
+          "leverage": 0.06228006901817923,
+          "resid_log": -2.565829860782995
+        },
+        {
+          "row_idx": 363,
+          "locality_name": "Pimple Saudagar/Pimple Nilakh",
+          "cooks_d": 0.0353717836946726,
+          "leverage": 0.0583872042522036,
+          "resid_log": -2.6576927404347295
+        },
+        {
+          "row_idx": 260,
+          "locality_name": "Sinhagad Road/Dhayari/Narhe",
+          "cooks_d": 0.033707071663246393,
+          "leverage": 0.05231449318823951,
+          "resid_log": -2.7585224223646465
+        }
+      ]
+    }
+  },
+  "fold_eb_refit_records": {
+    "Flats_SALE_recent": [
+      {
+        "fold": 0,
+        "n_train_rows": 728,
+        "n_test_rows": 200,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.30824425893395585,
+        "train_s2_pool": 0.08849347005182918,
+        "train_mu_re": 9.384846874786497
+      },
+      {
+        "fold": 1,
+        "n_train_rows": 733,
+        "n_test_rows": 195,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.27012492604637767,
+        "train_s2_pool": 0.09266162098758339,
+        "train_mu_re": 9.399160686858135
+      },
+      {
+        "fold": 2,
+        "n_train_rows": 739,
+        "n_test_rows": 189,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.28544060745018973,
+        "train_s2_pool": 0.08210317238737368,
+        "train_mu_re": 9.33574960583052
+      },
+      {
+        "fold": 3,
+        "n_train_rows": 756,
+        "n_test_rows": 172,
+        "n_train_localities": 35,
+        "train_tau_dl": 0.30148808979557623,
+        "train_s2_pool": 0.08266858381399478,
+        "train_mu_re": 9.365421854048183
+      },
+      {
+        "fold": 4,
+        "n_train_rows": 756,
+        "n_test_rows": 172,
+        "n_train_localities": 35,
+        "train_tau_dl": 0.30499340234757255,
+        "train_s2_pool": 0.08657131190657535,
+        "train_mu_re": 9.40953095715795
+      }
+    ],
+    "Flats_RENT": [
+      {
+        "fold": 0,
+        "n_train_rows": 396,
+        "n_test_rows": 105,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.26465028366208143,
+        "train_s2_pool": 0.0637005266853023,
+        "train_mu_re": 3.528047871134316
+      },
+      {
+        "fold": 1,
+        "n_train_rows": 397,
+        "n_test_rows": 104,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.23742169038329689,
+        "train_s2_pool": 0.06923600390567258,
+        "train_mu_re": 3.5483661169071232
+      },
+      {
+        "fold": 2,
+        "n_train_rows": 395,
+        "n_test_rows": 106,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.24768125849317388,
+        "train_s2_pool": 0.06302269046482412,
+        "train_mu_re": 3.4914338972144416
+      },
+      {
+        "fold": 3,
+        "n_train_rows": 408,
+        "n_test_rows": 93,
+        "n_train_localities": 35,
+        "train_tau_dl": 0.24502249377630542,
+        "train_s2_pool": 0.059584879092595376,
+        "train_mu_re": 3.5054796125966488
+      },
+      {
+        "fold": 4,
+        "n_train_rows": 408,
+        "n_test_rows": 93,
+        "n_train_localities": 35,
+        "train_tau_dl": 0.2550617349207143,
+        "train_s2_pool": 0.07004514888968108,
+        "train_mu_re": 3.5482314025466315
+      }
+    ],
+    "Shops_SALE": [
+      {
+        "fold": 0,
+        "n_train_rows": 272,
+        "n_test_rows": 70,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.36287319622483855,
+        "train_s2_pool": 0.26268017971239604,
+        "train_mu_re": 10.29624202494385
+      },
+      {
+        "fold": 1,
+        "n_train_rows": 270,
+        "n_test_rows": 72,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.37636369835731065,
+        "train_s2_pool": 0.2860365567954637,
+        "train_mu_re": 10.310676914389344
+      },
+      {
+        "fold": 2,
+        "n_train_rows": 270,
+        "n_test_rows": 72,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.3213918605083062,
+        "train_s2_pool": 0.2709855570490066,
+        "train_mu_re": 10.212004438163099
+      },
+      {
+        "fold": 3,
+        "n_train_rows": 278,
+        "n_test_rows": 64,
+        "n_train_localities": 35,
+        "train_tau_dl": 0.3480848299164134,
+        "train_s2_pool": 0.272144421604004,
+        "train_mu_re": 10.301607472263271
+      },
+      {
+        "fold": 4,
+        "n_train_rows": 278,
+        "n_test_rows": 64,
+        "n_train_localities": 35,
+        "train_tau_dl": 0.3579507939049837,
+        "train_s2_pool": 0.23941445908479078,
+        "train_mu_re": 10.30827779353068
+      }
+    ],
+    "Shops_RENT": [
+      {
+        "fold": 0,
+        "n_train_rows": 170,
+        "n_test_rows": 45,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.38012749593560297,
+        "train_s2_pool": 0.2402423665334099,
+        "train_mu_re": 4.821358143207525
+      },
+      {
+        "fold": 1,
+        "n_train_rows": 170,
+        "n_test_rows": 45,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.39603429645188254,
+        "train_s2_pool": 0.23461937560202523,
+        "train_mu_re": 4.79102449627899
+      },
+      {
+        "fold": 2,
+        "n_train_rows": 170,
+        "n_test_rows": 45,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.36836360042239136,
+        "train_s2_pool": 0.22596914566210802,
+        "train_mu_re": 4.70979383032959
+      },
+      {
+        "fold": 3,
+        "n_train_rows": 175,
+        "n_test_rows": 40,
+        "n_train_localities": 35,
+        "train_tau_dl": 0.3725900917528771,
+        "train_s2_pool": 0.2593947279111609,
+        "train_mu_re": 4.7240625504399825
+      },
+      {
+        "fold": 4,
+        "n_train_rows": 175,
+        "n_test_rows": 40,
+        "n_train_localities": 35,
+        "train_tau_dl": 0.3861767695745125,
+        "train_s2_pool": 0.2618341662417296,
+        "train_mu_re": 4.785797531242891
+      }
+    ],
+    "Houses_SALE_builtup": [
+      {
+        "fold": 0,
+        "n_train_rows": 161,
+        "n_test_rows": 48,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.39407826814100244,
+        "train_s2_pool": 0.2607114082430947,
+        "train_mu_re": 9.54913745056993
+      },
+      {
+        "fold": 1,
+        "n_train_rows": 166,
+        "n_test_rows": 43,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.3679933982461011,
+        "train_s2_pool": 0.24635511046348021,
+        "train_mu_re": 9.474490296947566
+      },
+      {
+        "fold": 2,
+        "n_train_rows": 166,
+        "n_test_rows": 43,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.37078525367135196,
+        "train_s2_pool": 0.25623574694570334,
+        "train_mu_re": 9.399418543345309
+      },
+      {
+        "fold": 3,
+        "n_train_rows": 167,
+        "n_test_rows": 42,
+        "n_train_localities": 35,
+        "train_tau_dl": 0.4129201733405802,
+        "train_s2_pool": 0.25782590132409494,
+        "train_mu_re": 9.444147003597955
+      },
+      {
+        "fold": 4,
+        "n_train_rows": 176,
+        "n_test_rows": 33,
+        "n_train_localities": 35,
+        "train_tau_dl": 0.37584327640448223,
+        "train_s2_pool": 0.2557769922456891,
+        "train_mu_re": 9.524237381496409
+      }
+    ],
+    "Houses_RENT": [
+      {
+        "fold": 0,
+        "n_train_rows": 102,
+        "n_test_rows": 27,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.3095890630190322,
+        "train_s2_pool": 0.16452176238017285,
+        "train_mu_re": 3.4056147976938385
+      },
+      {
+        "fold": 1,
+        "n_train_rows": 102,
+        "n_test_rows": 27,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.31177313327110623,
+        "train_s2_pool": 0.14531936569690454,
+        "train_mu_re": 3.441062018449028
+      },
+      {
+        "fold": 2,
+        "n_train_rows": 102,
+        "n_test_rows": 27,
+        "n_train_localities": 34,
+        "train_tau_dl": 0.25741878532294155,
+        "train_s2_pool": 0.18900406156226862,
+        "train_mu_re": 3.3407336915989814
+      },
+      {
+        "fold": 3,
+        "n_train_rows": 105,
+        "n_test_rows": 24,
+        "n_train_localities": 35,
+        "train_tau_dl": 0.2281147621129852,
+        "train_s2_pool": 0.16282815211101653,
+        "train_mu_re": 3.385830818151553
+      },
+      {
+        "fold": 4,
+        "n_train_rows": 105,
+        "n_test_rows": 24,
+        "n_train_localities": 35,
+        "train_tau_dl": 0.2925105950347253,
+        "train_s2_pool": 0.16620278601967098,
+        "train_mu_re": 3.452664666157854
+      }
+    ],
+    "Plots_SALE": [
+      {
+        "fold": 0,
+        "n_train_rows": 358,
+        "n_test_rows": 87,
+        "n_train_localities": 31,
+        "train_tau_dl": 0.6356103772069386,
+        "train_s2_pool": 0.47832819651093966,
+        "train_mu_re": 8.944503127625238
+      },
+      {
+        "fold": 1,
+        "n_train_rows": 356,
+        "n_test_rows": 89,
+        "n_train_localities": 31,
+        "train_tau_dl": 0.6636349680126777,
+        "train_s2_pool": 0.5058164281983182,
+        "train_mu_re": 8.922109750021148
+      },
+      {
+        "fold": 2,
+        "n_train_rows": 355,
+        "n_test_rows": 90,
+        "n_train_localities": 30,
+        "train_tau_dl": 0.595664502506374,
+        "train_s2_pool": 0.5163726571505012,
+        "train_mu_re": 8.790346213329803
+      },
+      {
+        "fold": 3,
+        "n_train_rows": 352,
+        "n_test_rows": 93,
+        "n_train_localities": 30,
+        "train_tau_dl": 0.6014567777075279,
+        "train_s2_pool": 0.504512322223579,
+        "train_mu_re": 8.804445169322243
+      },
+      {
+        "fold": 4,
+        "n_train_rows": 359,
+        "n_test_rows": 86,
+        "n_train_localities": 30,
+        "train_tau_dl": 0.6705118313401479,
+        "train_s2_pool": 0.4878548439394936,
+        "train_mu_re": 8.938616859186627
+      }
+    ]
+  },
+  "diagnostics": [
+    {
+      "check": "Leakage allowlist enforcement (LeakageError)",
+      "status": "PASS",
+      "metric": "18_safe_feature_allowlist.csv enforced; zero target/reference cols in X"
+    },
+    {
+      "check": "Locality-grouped 5-fold CV disjointness",
+      "status": "PASS",
+      "metric": "LOCALITY_GROUPED_5FOLD_ONLY_RANDOM_KFOLD_BANNED; zero locality overlap across folds"
+    },
+    {
+      "check": "In-fold EB shrinkage refit",
+      "status": "PASS",
+      "metric": "eb_shrink() refit inside every fold; full-sample EB never joined"
+    },
+    {
+      "check": "Quantile monotonicity P10 <= P50 <= P90",
+      "status": "PASS",
+      "metric": "Pointwise sorted ordering enforced on all 7 segments"
+    },
+    {
+      "check": "Conformal widening triggered (OOF 80% cov < 70%)",
+      "status": "PASS",
+      "metric": "None"
+    },
+    {
+      "check": "Low-confidence wide prediction bands (>2.2\u00d7)",
+      "status": "WARN",
+      "metric": "Shops_SALE, Shops_RENT, Houses_SALE_builtup, Houses_RENT, Plots_SALE"
+    },
+    {
+      "check": "Temporal holdout coverage",
+      "status": "REPORT",
+      "metric": "Flats SALE evaluated (small pre-2026 n=29); all others TEMPORAL_NA_CROSS_SECTIONAL"
+    },
+    {
+      "check": "Houses SALE basis & yield warning",
+      "status": "WARN",
+      "metric": "Primary=builtup_ppsf (n=209); 90 rows excluded; Houses yield LOW trust"
+    },
+    {
+      "check": "ABSTAIN locality-segment assignments (POLICY)",
+      "status": "REPORT",
+      "metric": "41 / 296 locality-segment rows assigned ABSTAIN"
+    },
+    {
+      "check": "Plots / thin-market uncertainty",
+      "status": "WARN",
+      "metric": "Plots_SALE primary MAPE=85.3% (above ABSTAIN policy cap 65%)"
+    }
+  ]
+}
