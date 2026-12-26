@@ -10,6 +10,7 @@ import pytest
 from src.stats.data_loader_v2 import load_asset_model_ready, load_safe_feature_allowlist
 from src.stats.phase1_5_calibration_priors import eb_shrink
 from src.stats.phase2_hedonic_valuation import (
+    CONFORMAL_COVERAGE_FLOOR,
     CV_POLICY,
     LeakageError,
     POLICY_TRUST_THRESHOLDS,
@@ -19,6 +20,7 @@ from src.stats.phase2_hedonic_valuation import (
     assign_trust_tier,
     compute_morans_i_idw,
     enforce_quantile_monotonicity,
+    load_verified_prior_refs,
     run_phase2_hedonic_valuation,
 )
 
@@ -153,6 +155,22 @@ def test_abstain_and_trust_tier_policy_logic() -> None:
     assert t == "LOW"
 
 
+def test_verified_prior_refs_loaded_from_source_files() -> None:
+    refs = load_verified_prior_refs()
+    p15 = json.loads(Path("outputs/pillar2/phase1_5/phase1_5_priors.json").read_text(encoding="utf-8"))
+    p1 = json.loads(Path("outputs/pillar2/phase1/phase1_priors.json").read_text(encoding="utf-8"))
+
+    assert refs["within_locality_median_log_sd_ref"]["Flats_SALE_recent"] == p15["within_locality_dispersion"]["Flats_SALE_recent"]["median_log_sd"]
+    assert refs["within_locality_median_log_sd_ref"]["Houses_SALE_builtup"] == p15["within_locality_dispersion"]["Houses_SALE_builtup_ppsf"]["median_log_sd"]
+    assert refs["eb_tau_ref"]["Flats_SALE_recent"] == p15["eb_variance_decomposition"]["Flats_SALE_recent"]["tau_dl"]
+    assert refs["eb_tau_ref"]["Plots_SALE"] == p15["eb_variance_decomposition"]["Plots_SALE"]["tau_dl"]
+
+    atc = p1["priors"]["ask_to_close_and_yield"]["ask_to_close_strict_recent"]
+    assert refs["ask_to_close_flats_ecological_ref"]["ratio"] == atc["locality_paired_registered_to_asking_ratio_exp_mean"]
+    assert refs["ask_to_close_flats_ecological_ref"]["ci95"] == [atc["exp_mean_ci_low_95"], atc["exp_mean_ci_high_95"]]
+    assert refs["ask_to_close_flats_ecological_ref"]["n_localities"] == atc["n_paired_localities"]
+
+
 def test_run_phase2_smoke_and_output_contract(tmp_path: Path) -> None:
     run_phase2_hedonic_valuation(output_dir=tmp_path, seed=42)
     expected = [
@@ -175,7 +193,10 @@ def test_run_phase2_smoke_and_output_contract(tmp_path: Path) -> None:
 
     loaded = json.loads((tmp_path / "phase2_priors.json").read_text(encoding="utf-8"))
     assert loaded["metadata"]["cv_policy"] == CV_POLICY
+    assert loaded["metadata"]["conformal_coverage_floor"] == pytest.approx(CONFORMAL_COVERAGE_FLOOR)
     assert loaded["metadata"]["policy_trust_thresholds"]["label"] == POLICY_TRUST_THRESHOLDS["label"]
+    assert "mixed_lm_convergence_by_segment" in loaded
+    assert any(d["check"] == "MixedLM convergence across segments" for d in loaded["diagnostics"])
     assert "dataset_fingerprints_sha256" in loaded["metadata"]
     assert loaded["metadata"]["packages"]["sklearn"] != "not_installed"
     assert loaded["metadata"]["packages"]["statsmodels"] != "not_installed"
@@ -184,15 +205,25 @@ def test_run_phase2_smoke_and_output_contract(tmp_path: Path) -> None:
     prim = cv_df[cv_df["is_primary"]]
     assert len(prim) == 7
     assert prim["mape_pct"].notna().all()
+    assert "mixed_folds_converged" in cv_df.columns
 
     q_df = pd.read_csv(tmp_path / "04_quantile_coverage.csv")
     assert len(q_df) == 7
     assert ((q_df["final_band80_coverage"] >= 0.0) & (q_df["final_band80_coverage"] <= 1.0)).all()
     assert q_df["monotonicity_enforced"].all()
+    assert (q_df.loc[q_df["raw_band80_coverage"] < CONFORMAL_COVERAGE_FLOOR, "conformal_widened"]).all()
 
     loc_df = pd.read_csv(tmp_path / "03_locality_residuals_shrunk.csv")
     assert {"trap_flag_z0p8", "trap_flag_z1p0", "trap_flag_z1p25", "trust_tier", "abstain_reason"}.issubset(loc_df.columns)
+    assert (loc_df["residual_scope"] == "OOF_PRIMARY_SHRUNK_LOCALITY_ASKING_BASIS").all()
     assert set(loc_df["trust_tier"].unique()).issubset({"HIGH", "MEDIUM", "LOW", "ABSTAIN"})
+    tau_zero = loc_df["eb_tau_resid"] <= 1e-12
+    if tau_zero.any():
+        assert (loc_df.loc[tau_zero, "trap_flag_z1p0"] == "ABSTAIN_TAU_ZERO").all()
+        assert loc_df.loc[tau_zero, "z_resid"].isna().all()
+
+    sub_df = pd.read_csv(tmp_path / "06_subgroup_bias.csv")
+    assert (sub_df["residual_source"] == "OOF_PRIMARY_MODEL").all()
 
     diag_df = pd.read_csv(tmp_path / "05_residual_diagnostics.csv")
     assert "bh_fdr_q_value" in diag_df.columns

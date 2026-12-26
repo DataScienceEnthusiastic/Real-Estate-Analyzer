@@ -19,6 +19,7 @@ from sklearn.ensemble import GradientBoostingRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import QuantileRegressor, Ridge, RidgeCV
 from sklearn.metrics import r2_score
+from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from statsmodels.regression.linear_model import OLS
@@ -43,29 +44,60 @@ FLATS_ESTIMAND_LABEL = "ASKING_BASIS_FAIR_VALUE_WITH_OBS_TYPE_FE"
 TEMPORAL_NA_LABEL = "TEMPORAL_NA_CROSS_SECTIONAL"
 TRAP_Z_THRESHOLDS: tuple[float, ...] = (-0.8, -1.0, -1.25)
 MORAN_KS: tuple[int, ...] = (3, 5, 8)
-CONFORMAL_COVERAGE_FLOOR = 0.70
+CONFORMAL_COVERAGE_FLOOR = 0.77
 NOMINAL_BAND_COVERAGE = 0.80
+TAU_ZERO_TOL = 1e-12
 
-# Verified Phase 1.5.1 within-locality median log-SDs (read-only reference constants)
-PHASE1_5_WITHIN_LOC_MED_LOG_SD: dict[str, float] = {
-    "Flats_SALE_recent": 0.2761,
-    "Flats_RENT": 0.2286,
-    "Shops_SALE": 0.4591,
-    "Shops_RENT": 0.4101,
-    "Houses_SALE_builtup": 0.4628,
-    "Houses_RENT": 0.3472,
-    "Plots_SALE": 0.5329,
-}
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# Verified Phase 1.5.1 locality EB log-price taus (read-only reference constants)
-PHASE1_5_EB_TAU: dict[str, float] = {
-    "Flats_SALE_recent": 0.295,
-    "Flats_RENT": 0.250,
-    "Shops_SALE": 0.354,
-    "Shops_RENT": 0.382,
-    "Houses_RENT": 0.283,
-    "Plots_SALE": 0.635,
-}
+
+def load_verified_prior_refs(
+    phase1_5_json: Optional[str | Path] = None,
+    phase1_json: Optional[str | Path] = None,
+) -> dict[str, Any]:
+    """Loads verified Phase 1 / Phase 1.5.1 reference metrics from generated artifacts (no hardcoded constants)."""
+    p15_path = Path(phase1_5_json) if phase1_5_json is not None else REPO_ROOT / "outputs/pillar2/phase1_5/phase1_5_priors.json"
+    p1_path = Path(phase1_json) if phase1_json is not None else REPO_ROOT / "outputs/pillar2/phase1/phase1_priors.json"
+    if not p15_path.exists():
+        raise FileNotFoundError(f"Missing Phase 1.5 priors artifact: {p15_path}")
+    if not p1_path.exists():
+        raise FileNotFoundError(f"Missing Phase 1 priors artifact: {p1_path}")
+
+    p15 = json.loads(p15_path.read_text(encoding="utf-8"))
+    p1 = json.loads(p1_path.read_text(encoding="utf-8"))
+
+    disp = p15["within_locality_dispersion"]
+    eb = p15["eb_variance_decomposition"]
+    within_loc_med_log_sd = {
+        "Flats_SALE_recent": float(disp["Flats_SALE_recent"]["median_log_sd"]),
+        "Flats_RENT": float(disp["Flats_RENT"]["median_log_sd"]),
+        "Shops_SALE": float(disp["Shops_SALE"]["median_log_sd"]),
+        "Shops_RENT": float(disp["Shops_RENT"]["median_log_sd"]),
+        "Houses_SALE_builtup": float(disp["Houses_SALE_builtup_ppsf"]["median_log_sd"]),
+        "Houses_RENT": float(disp["Houses_RENT"]["median_log_sd"]),
+        "Plots_SALE": float(disp["Plots_SALE"]["median_log_sd"]),
+    }
+    eb_tau_ref = {
+        "Flats_SALE_recent": float(eb["Flats_SALE_recent"]["tau_dl"]),
+        "Flats_RENT": float(eb["Flats_RENT"]["tau_dl"]),
+        "Shops_SALE": float(eb["Shops_SALE"]["tau_dl"]),
+        "Shops_RENT": float(eb["Shops_RENT"]["tau_dl"]),
+        "Houses_RENT": float(eb["Houses_RENT"]["tau_dl"]),
+        "Plots_SALE": float(eb["Plots_SALE"]["tau_dl"]),
+    }
+    atc = p1["priors"]["ask_to_close_and_yield"]["ask_to_close_strict_recent"]
+    ask_to_close_ref = {
+        "ratio": float(atc["locality_paired_registered_to_asking_ratio_exp_mean"]),
+        "ci95": [float(atc["exp_mean_ci_low_95"]), float(atc["exp_mean_ci_high_95"])],
+        "n_localities": int(atc["n_paired_localities"]),
+    }
+    return {
+        "phase1_5_source": str(p15_path.as_posix()),
+        "phase1_source": str(p1_path.as_posix()),
+        "within_locality_median_log_sd_ref": within_loc_med_log_sd,
+        "eb_tau_ref": eb_tau_ref,
+        "ask_to_close_flats_ecological_ref": ask_to_close_ref,
+    }
 
 # Policy thresholds (explicitly configurable & reported as POLICY, never empirical truth)
 POLICY_TRUST_THRESHOLDS: dict[str, Any] = {
@@ -428,27 +460,62 @@ def _metrics_dict(y_true_log: np.ndarray, y_pred_log: np.ndarray) -> dict[str, f
     }
 
 
+def _grouped_ridge_cv(
+    X_tr: np.ndarray,
+    y_tr: np.ndarray,
+    groups_tr: np.ndarray,
+    alphas: np.ndarray,
+) -> RidgeCV | Ridge:
+    """Fits RidgeCV strictly using inner GroupKFold on locality (never row-level LOOCV)."""
+    n_groups = int(len(np.unique(groups_tr)))
+    if n_groups < 2:
+        fallback = Ridge(alpha=10.0)
+        fallback.fit(X_tr, y_tr)
+        return fallback
+    n_inner = min(4, n_groups)
+    inner_splits = list(GroupKFold(n_splits=n_inner).split(X_tr, y_tr, groups_tr))
+    model = RidgeCV(alphas=alphas, cv=inner_splits)
+    model.fit(X_tr, y_tr)
+    return model
+
+
 def _fit_mixedlm_predict(
     X_tr: np.ndarray,
     y_tr: np.ndarray,
     groups_tr: np.ndarray,
     X_te: np.ndarray,
-) -> tuple[np.ndarray, bool]:
-    """Fits MixedLM with random locality intercept; predicts fixed effects on unseen localities."""
+    X_te_ask: Optional[np.ndarray] = None,
+) -> tuple[np.ndarray, np.ndarray, bool]:
+    """
+    Fits MixedLM with scaled exog and deterministic start_params.
+    Any non-convergence, non-finite parameter, or singular random-effects covariance is
+    treated strictly as failure -> deterministic Ridge(alpha=10.0) fallback.
+    """
     exog_tr = add_constant(X_tr, has_constant="add")
     exog_te = add_constant(X_te, has_constant="add")
+    exog_te_ask = add_constant(X_te_ask, has_constant="add") if X_te_ask is not None else exog_te
+
+    # Deterministic OLS-based start_params for fixed effects + unit variance ratio
+    fe_init, _, _, _ = np.linalg.lstsq(exog_tr, y_tr, rcond=None)
+    re_init = np.array([1.0], dtype=np.float64)
+    start_params = np.concatenate([fe_init, re_init])
     try:
         model = MixedLM(endog=y_tr, exog=exog_tr, groups=groups_tr)
-        res = model.fit(reml=True, method="lbfgs", maxiter=200, disp=False)
-        if not np.all(np.isfinite(res.fe_params)):
-            raise ValueError("Non-finite fixed effects in MixedLM")
-        pred = exog_te @ np.asarray(res.fe_params, dtype=np.float64)
-        return pred, bool(getattr(res, "converged", True))
+        res = model.fit(reml=True, method="lbfgs", start_params=start_params, maxiter=250, disp=False)
+        fe_params = np.asarray(res.fe_params, dtype=np.float64)
+        re_var = float(np.asarray(res.cov_re, dtype=np.float64)[0, 0])
+        converged = bool(getattr(res, "converged", False))
+        if not converged or not np.all(np.isfinite(fe_params)) or not np.isfinite(re_var) or re_var <= 1e-8:
+            raise RuntimeError("MixedLM failed convergence or hit singular random-effects boundary")
+        pred = exog_te @ fe_params
+        pred_ask = exog_te_ask @ fe_params
+        return pred, pred_ask, True
     except Exception:
-        # Regularized fallback if covariance hits singular boundary
         reg = Ridge(alpha=10.0)
         reg.fit(X_tr, y_tr)
-        return reg.predict(X_te), False
+        pred = reg.predict(X_te)
+        pred_ask = reg.predict(X_te_ask) if X_te_ask is not None else pred
+        return pred, pred_ask, False
 
 
 def _fit_predict_grouped_cv(
@@ -459,10 +526,12 @@ def _fit_predict_grouped_cv(
     include_asr: bool = True,
     seed: int = SEED,
 ) -> dict[str, Any]:
-    """Runs strict locality-grouped 5-fold CV for OLS, Ridge, MixedLM, and GBR."""
+    """Runs strict locality-grouped 5-fold CV for OLS, Ridge (inner GroupKFold), MixedLM, and GBR."""
     assert_folds_locality_disjoint(df)
+    is_flats = spec["asset"] == "flats"
     _, num_cols, cat_cols = _select_segment_features(df, spec, allowlist_df, include_asr=include_asr)
     X_frame = _prepare_feature_frame(df, num_cols, cat_cols)
+    X_ask_frame = _prepare_feature_frame(_to_asking_basis_frame(df, is_flats=is_flats), num_cols, cat_cols)
     folds = df["cv_fold_grouped_by_locality"].to_numpy()
     groups = df["locality_name"].astype(str).to_numpy()
     unique_folds = sorted(np.unique(folds).tolist())
@@ -474,6 +543,7 @@ def _fit_predict_grouped_cv(
         "mixed_lm": np.full(n, np.nan, dtype=np.float64),
         "gbr": np.full(n, np.nan, dtype=np.float64),
     }
+    oof_asking: dict[str, np.ndarray] = {k: np.full(n, np.nan, dtype=np.float64) for k in oof}
     ridge_alphas: list[float] = []
     mixed_converged: list[bool] = []
     fold_eb_records: list[dict[str, Any]] = []
@@ -487,6 +557,7 @@ def _fit_predict_grouped_cv(
         pre = _make_preprocessor(num_cols, cat_cols)
         X_tr = pre.fit_transform(X_frame.iloc[tr_mask])
         X_te = pre.transform(X_frame.iloc[te_mask])
+        X_te_ask = pre.transform(X_ask_frame.iloc[te_mask]) if is_flats else X_te
         y_tr = y_log[tr_mask]
 
         # 1. Refit EB strictly inside training fold (leakage-safe verification record)
@@ -503,22 +574,25 @@ def _fit_predict_grouped_cv(
             "train_mu_re": float(eb_params["mu_re"]),
         })
 
-        # 2. OLS (tiny Moore-Penrose safeguard via lstsq for rank-deficient one-hot subsets)
+        # 2. OLS (Moore-Penrose safeguard via lstsq for rank-deficient one-hot subsets)
         X_tr_c = add_constant(X_tr, has_constant="add")
         X_te_c = add_constant(X_te, has_constant="add")
+        X_te_ask_c = add_constant(X_te_ask, has_constant="add") if is_flats else X_te_c
         beta_ols, _, _, _ = np.linalg.lstsq(X_tr_c, y_tr, rcond=None)
         oof["ols_fe"][te_mask] = X_te_c @ beta_ols
+        oof_asking["ols_fe"][te_mask] = X_te_ask_c @ beta_ols
 
-        # 3. RidgeCV tuned strictly inside training fold
-        ridge_cv = RidgeCV(alphas=alphas)
-        ridge_cv.fit(X_tr, y_tr)
-        ridge_alphas.append(float(ridge_cv.alpha_))
+        # 3. RidgeCV tuned strictly via inner locality GroupKFold (no row-level CV)
+        ridge_cv = _grouped_ridge_cv(X_tr, y_tr, groups[tr_mask], alphas)
+        ridge_alphas.append(float(ridge_cv.alpha_ if hasattr(ridge_cv, "alpha_") else ridge_cv.alpha))
         oof["ridge_fe"][te_mask] = ridge_cv.predict(X_te)
+        oof_asking["ridge_fe"][te_mask] = ridge_cv.predict(X_te_ask) if is_flats else oof["ridge_fe"][te_mask]
 
-        # 4. MixedLM (zone fixed effects + random locality intercept)
-        pred_mlm, ok_mlm = _fit_mixedlm_predict(X_tr, y_tr, groups[tr_mask], X_te)
+        # 4. MixedLM (zone fixed effects + random locality intercept; fallback on non-convergence)
+        pred_mlm, pred_mlm_ask, ok_mlm = _fit_mixedlm_predict(X_tr, y_tr, groups[tr_mask], X_te, X_te_ask=X_te_ask)
         mixed_converged.append(ok_mlm)
         oof["mixed_lm"][te_mask] = pred_mlm
+        oof_asking["mixed_lm"][te_mask] = pred_mlm_ask
 
         # 5. GradientBoosting challenger
         gbr = GradientBoostingRegressor(
@@ -531,12 +605,17 @@ def _fit_predict_grouped_cv(
         )
         gbr.fit(X_tr, y_tr)
         oof["gbr"][te_mask] = gbr.predict(X_te)
+        oof_asking["gbr"][te_mask] = gbr.predict(X_te_ask) if is_flats else oof["gbr"][te_mask]
 
     return {
         "num_cols": num_cols,
         "cat_cols": cat_cols,
         "oof": oof,
+        "oof_asking": oof_asking,
         "ridge_median_alpha": float(np.median(ridge_alphas)),
+        "mixed_per_fold_converged": mixed_converged,
+        "mixed_folds_converged_count": int(sum(mixed_converged)),
+        "mixed_folds_total": int(len(mixed_converged)),
         "mixed_all_converged": bool(all(mixed_converged)),
         "fold_eb_records": fold_eb_records,
     }
@@ -624,11 +703,12 @@ def _fit_oof_quantiles_and_conformal(
     num_cols: list[str],
     cat_cols: list[str],
     segment_name: str,
+    within_loc_sd: float,
     seed: int = SEED,
 ) -> dict[str, Any]:
     """
-    Produces OOF P10/P50/P90 quantile predictions with enforced monotonicity and nested
-    cross-conformal widening if raw OOF 80% coverage falls below 70%.
+    Produces OOF P10/P50/P90 quantile predictions (`QuantileRegressor`, solver='highs', alpha=0.05)
+    with enforced monotonicity and nested cross-conformal widening when raw OOF 80% coverage < 77%.
     Unit prediction intervals explicitly incorporate Phase 1.5.1 within-locality dispersion.
     """
     X_frame = _prepare_feature_frame(df, num_cols, cat_cols)
@@ -702,9 +782,8 @@ def _fit_oof_quantiles_and_conformal(
     # Unit prediction interval explicitly combining unseen-locality OOF residual SD + Phase 1.5.1 within-locality SD
     oof_resid = y_log - primary_oof
     oof_resid_sd = float(np.std(oof_resid, ddof=1))
-    within_loc_sd = PHASE1_5_WITHIN_LOC_MED_LOG_SD[segment_name]
-    # Note: OOF residuals already reflect individual listing variance; max/quadrature floor guarantees dispersion is never understated
-    unit_pi_log_sd = float(math.sqrt(oof_resid_sd ** 2 + 0.0)) if oof_resid_sd >= within_loc_sd else float(within_loc_sd)
+    # Note: OOF residuals already reflect individual listing variance; max floor guarantees dispersion is never understated
+    unit_pi_log_sd = float(oof_resid_sd) if oof_resid_sd >= within_loc_sd else float(within_loc_sd)
     z80 = float(stats.norm.ppf(0.90))
     unit_pi_width_ratio = float(math.exp(2.0 * z80 * unit_pi_log_sd))
 
@@ -717,6 +796,7 @@ def _fit_oof_quantiles_and_conformal(
 
     return {
         "segment": segment_name,
+        "quantile_method": "QuantileRegressor(solver=highs,alpha=0.05)",
         "n_oof": int(n),
         "raw_band80_coverage": raw_cov,
         "raw_med_width_ratio": raw_med_width_ratio,
@@ -791,7 +871,8 @@ def compute_morans_i_idw(
 
 def _run_residual_diagnostics(
     df: pd.DataFrame,
-    resid: np.ndarray,
+    ols_resid: np.ndarray,
+    oof_resid: np.ndarray,
     ols_fit: Any,
     exog: np.ndarray,
     loc_resid_df: pd.DataFrame,
@@ -800,10 +881,12 @@ def _run_residual_diagnostics(
     segment_name: str,
     seed: int = SEED,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
-    """Runs all 6 residual diagnostics (warnings, never verdicts) + BH FDR adjustment."""
+    """Runs all 6 residual diagnostics (warnings, never verdicts) + BH FDR adjustment.
+    Subgroup bias & Moran's I use OOF primary-model residuals (never in-sample OLS residuals).
+    """
     diag_rows: list[dict[str, Any]] = []
-    # 1. Normality (JB + skew/kurtosis)
-    jb_stat, jb_p, skew_v, kurt_v = jarque_bera(resid)
+    # 1. Normality (JB + skew/kurtosis) on OOF primary-model residuals
+    jb_stat, jb_p, skew_v, kurt_v = jarque_bera(oof_resid)
     diag_rows.append({
         "segment": segment_name,
         "diagnostic": "normality_jarque_bera",
@@ -811,41 +894,40 @@ def _run_residual_diagnostics(
         "effect_size": f"{float(skew_v):.3f} / {float(kurt_v) - 3.0:.3f}",
         "statistic": float(jb_stat),
         "p_value": float(jb_p),
-        "note": "Warning only (heavy tails common in property residuals); not a model verdict.",
+        "note": "OOF primary residuals; warning only (heavy tails common in property residuals).",
     })
 
-    # 2. Heteroscedasticity (BP + White)
+    # 2. Heteroscedasticity (BP + White) on OLS diagnostic fit
     try:
-        bp_lm, bp_p, _, _ = het_breuschpagan(resid, exog)
+        bp_lm, bp_p, _, _ = het_breuschpagan(ols_resid, exog)
     except Exception:
         bp_lm, bp_p = float("nan"), float("nan")
     diag_rows.append({
         "segment": segment_name,
         "diagnostic": "heteroscedasticity_breusch_pagan",
         "effect_size_name": "LM / n",
-        "effect_size": f"{float(bp_lm / max(len(resid), 1)):.4f}",
+        "effect_size": f"{float(bp_lm / max(len(ols_resid), 1)):.4f}",
         "statistic": float(bp_lm),
         "p_value": float(bp_p),
-        "note": "Use HC3 / locality-cluster SEs rather than naive OLS SEs.",
+        "note": "OLS diagnostic fit; use HC3 / locality-cluster SEs rather than naive OLS SEs.",
     })
     try:
-        # Compact quadratic White design on fitted values to stay rank-safe on smaller segments
         yh = np.asarray(ols_fit.fittedvalues, dtype=np.float64)
         exog_w = np.column_stack([np.ones(len(yh)), yh, yh ** 2])
-        wh_lm, wh_p, _, _ = het_white(resid, exog_w)
+        wh_lm, wh_p, _, _ = het_white(ols_resid, exog_w)
     except Exception:
         wh_lm, wh_p = float("nan"), float("nan")
     diag_rows.append({
         "segment": segment_name,
         "diagnostic": "heteroscedasticity_white_fitted",
         "effect_size_name": "LM / n",
-        "effect_size": f"{float(wh_lm / max(len(resid), 1)):.4f}",
+        "effect_size": f"{float(wh_lm / max(len(ols_resid), 1)):.4f}",
         "statistic": float(wh_lm),
         "p_value": float(wh_p),
         "note": "Quadratic fitted-value White test (rank-safe on cross-sectional segments).",
     })
 
-    # 3. Spatial autocorrelation Moran's I on locality residuals with k in {3, 5, 8}
+    # 3. Spatial autocorrelation Moran's I on OOF locality EB residuals with k in {3, 5, 8}
     merged_sp = loc_resid_df.merge(loc_coords[["locality_name", "latitude", "longitude"]], on="locality_name", how="inner")
     moran_summary: dict[str, Any] = {}
     for k in MORAN_KS:
@@ -865,10 +947,10 @@ def _run_residual_diagnostics(
             "effect_size": f"{mres['morans_i']:.4f}",
             "statistic": float(mres["morans_i"]),
             "p_value": float(mres["p_perm"]),
-            "note": f"Haversine k={k} IDW on {len(merged_sp)} locality EB residuals (expected I={mres['expected_i']:.4f}).",
+            "note": f"Haversine k={k} IDW on {len(merged_sp)} OOF locality EB residuals (expected I={mres['expected_i']:.4f}).",
         })
 
-    # 4. Subgroup residual bias (basis / observation_type / zone)
+    # 4. Subgroup residual bias (basis / observation_type / zone) on OOF primary-model residuals
     subgroup_rows: list[dict[str, Any]] = []
     for grp_col in ("target_area_basis", "observation_type", "pune_zone"):
         if grp_col not in df.columns:
@@ -877,12 +959,12 @@ def _run_residual_diagnostics(
         uniq = sorted(vals.unique().tolist())
         if len(uniq) < 2:
             continue
-        groups_data = [resid[vals.to_numpy() == u] for u in uniq]
+        groups_data = [oof_resid[vals.to_numpy() == u] for u in uniq]
         groups_nonempty = [g for g in groups_data if len(g) >= 2]
         if len(groups_nonempty) >= 2:
             kw_stat, kw_p = stats.kruskal(*groups_nonempty)
-            ss_between = sum(len(g) * (float(np.mean(g)) - float(np.mean(resid))) ** 2 for g in groups_data)
-            ss_total = float(np.sum((resid - float(np.mean(resid))) ** 2))
+            ss_between = sum(len(g) * (float(np.mean(g)) - float(np.mean(oof_resid))) ** 2 for g in groups_data)
+            ss_total = float(np.sum((oof_resid - float(np.mean(oof_resid))) ** 2))
             eta2 = float(ss_between / max(ss_total, 1e-12))
         else:
             kw_stat, kw_p, eta2 = float("nan"), float("nan"), float("nan")
@@ -893,11 +975,12 @@ def _run_residual_diagnostics(
             "effect_size": f"{eta2:.4f}",
             "statistic": float(kw_stat),
             "p_value": float(kw_p),
-            "note": f"Kruskal-Wallis across {len(uniq)} levels of {grp_col}.",
+            "note": f"Kruskal-Wallis on OOF primary residuals across {len(uniq)} levels of {grp_col}.",
         })
         for u, g in zip(uniq, groups_data):
             subgroup_rows.append({
                 "segment": segment_name,
+                "residual_source": "OOF_PRIMARY_MODEL",
                 "group_col": grp_col,
                 "group_val": u,
                 "n": int(len(g)),
@@ -908,11 +991,11 @@ def _run_residual_diagnostics(
                 "kw_p_value": float(kw_p),
             })
 
-    # 5. Influence / leverage (Cook's D & hat leverage top 5)
+    # 5. Influence / leverage (Cook's D & hat leverage top 5 from OLS fit)
     infl = ols_fit.get_influence()
     cooks = np.asarray(infl.cooks_distance[0], dtype=np.float64)
     leverage = np.asarray(infl.hat_matrix_diag, dtype=np.float64)
-    cook_thresh = 4.0 / max(len(resid), 1)
+    cook_thresh = 4.0 / max(len(ols_resid), 1)
     n_high_cook = int(np.sum(np.isfinite(cooks) & (cooks > cook_thresh)))
     top_idx = np.argsort(np.nan_to_num(cooks, nan=-1.0))[-5:][::-1]
     top_records = [
@@ -921,7 +1004,7 @@ def _run_residual_diagnostics(
             "locality_name": str(df["locality_name"].iloc[i]),
             "cooks_d": float(cooks[i]) if np.isfinite(cooks[i]) else None,
             "leverage": float(leverage[i]) if np.isfinite(leverage[i]) else None,
-            "resid_log": float(resid[i]),
+            "resid_log": float(ols_resid[i]),
         }
         for i in top_idx
     ]
@@ -929,7 +1012,7 @@ def _run_residual_diagnostics(
         "segment": segment_name,
         "diagnostic": "influence_cooks_d",
         "effect_size_name": "n_gt_4_over_n",
-        "effect_size": f"{n_high_cook}/{len(resid)}",
+        "effect_size": f"{n_high_cook}/{len(ols_resid)}",
         "statistic": float(np.nanmax(cooks)) if np.any(np.isfinite(cooks)) else float("nan"),
         "p_value": float("nan"),
         "note": f"4/n threshold={cook_thresh:.4f}; max leverage={float(np.nanmax(leverage)):.4f}.",
@@ -1007,16 +1090,22 @@ def _classify_localities(
     v_i = np.maximum(s2_pool / grp["n_local"].to_numpy(dtype=np.float64), 1e-12)
     dl = _dersimonian_laird_fit(grp["raw_mean_resid_log"].to_numpy(dtype=np.float64), v_i)
 
+    tau_resid = math.sqrt(float(dl["tau2_dl"]))
+    tau_is_zero = tau_resid <= TAU_ZERO_TOL
+
     grp["segment"] = segment_name
     grp["eb_weight_resid"] = dl["weights"]
     grp["eb_shrunk_resid"] = dl["shrunk_means"]
-    grp["eb_tau_resid"] = math.sqrt(float(dl["tau2_dl"]))
+    grp["eb_tau_resid"] = tau_resid
     grp["s2_pool_resid"] = s2_pool
     grp["oof_unseen_loc_resid_sd"] = quant_info["oof_unseen_loc_resid_sd_log"]
 
-    # Standardized residual z relative to residual sampling + between-locality scale
-    z_denom = np.sqrt(np.maximum(dl["tau2_dl"] + v_i, s2_pool / np.maximum(grp["n_local"].to_numpy(dtype=np.float64), 1.0)))
-    grp["z_resid"] = grp["eb_shrunk_resid"] / np.maximum(z_denom, 1e-6)
+    # Standardized residual z relative to residual sampling + between-locality scale; NaN when tau == 0
+    if tau_is_zero:
+        grp["z_resid"] = np.nan
+    else:
+        z_denom = np.sqrt(np.maximum(dl["tau2_dl"] + v_i, s2_pool / np.maximum(grp["n_local"].to_numpy(dtype=np.float64), 1.0)))
+        grp["z_resid"] = grp["eb_shrunk_resid"] / np.maximum(z_denom, 1e-6)
 
     pt = POLICY_TRUST_THRESHOLDS
     wide_band_seg = quant_info["final_med_width_ratio"] > pt["flag_wide_band_ratio_gt"]
@@ -1043,13 +1132,17 @@ def _classify_localities(
 
     for thr in TRAP_Z_THRESHOLDS:
         tag = f"z{str(abs(thr)).replace('.', 'p')}"
-        is_cheap = grp["z_resid"] <= thr
-        grp[f"is_cheap_{tag}"] = is_cheap
-        grp[f"trap_flag_{tag}"] = np.where(
-            is_cheap & (grp["weak_evidence_count"] >= 1),
-            "TRAP_CANDIDATE",
-            np.where(is_cheap, "CHEAP_REVIEW_REQUIRED", "NOT_FLAGGED"),
-        )
+        if tau_is_zero:
+            grp[f"is_cheap_{tag}"] = False
+            grp[f"trap_flag_{tag}"] = "ABSTAIN_TAU_ZERO"
+        else:
+            is_cheap = grp["z_resid"] <= thr
+            grp[f"is_cheap_{tag}"] = is_cheap
+            grp[f"trap_flag_{tag}"] = np.where(
+                is_cheap & (grp["weak_evidence_count"] >= 1),
+                "TRAP_CANDIDATE",
+                np.where(is_cheap, "CHEAP_REVIEW_REQUIRED", "NOT_FLAGGED"),
+            )
 
     tiers: list[str] = []
     reasons: list[str] = []
@@ -1069,7 +1162,7 @@ def _classify_localities(
     grp["trust_tier"] = tiers
     grp["abstain_reason"] = reasons
     grp["threshold_policy"] = "POLICY"
-    grp["residual_scope"] = "IN_SAMPLE_SHRUNK_LOCALITY_NOT_UNSEEN_ERROR"
+    grp["residual_scope"] = "OOF_PRIMARY_SHRUNK_LOCALITY_ASKING_BASIS"
     return grp
 
 
@@ -1128,14 +1221,15 @@ def _evaluate_temporal_holdout(
     pre = _make_preprocessor(num_t, cat_t)
     X_tr = pre.fit_transform(X_frame.iloc[tr_mask])
     X_te = pre.transform(X_frame.iloc[te_mask])
-    reg = RidgeCV(alphas=np.array([1.0, 3.0, 10.0, 30.0, 100.0]))
-    reg.fit(X_tr, y_log[tr_mask])
+    groups_tr = df.iloc[tr_mask]["locality_name"].astype(str).to_numpy()
+    reg = _grouped_ridge_cv(X_tr, y_log[tr_mask], groups_tr, np.array([1.0, 3.0, 10.0, 30.0, 100.0]))
     pred = reg.predict(X_te)
     m = _metrics_dict(y_log[te_mask], pred)
     return {
         "status": "EVALUATED_SMALL_TRAIN_N_WARNING",
         "train_period": "2024-2025 REGISTERED_TRANSACTION",
         "test_period": "2026 REGISTERED_TRANSACTION",
+        "cv_tuning": "inner GroupKFold on locality",
         "n_train": int(tr_mask.sum()),
         "n_test": int(te_mask.sum()),
         **m,
@@ -1190,7 +1284,11 @@ def _plot_quantile_coverage(q_df: pd.DataFrame, out_path: Path) -> None:
 
 def _plot_locality_residuals_and_traps(loc_df: pd.DataFrame, out_path: Path) -> None:
     segs = sorted(loc_df["segment"].unique().tolist())
-    data_z = [loc_df.loc[loc_df["segment"] == s, "z_resid"].to_numpy() for s in segs]
+    data_z = [
+        loc_df.loc[(loc_df["segment"] == s) & loc_df["z_resid"].notna(), "z_resid"].to_numpy()
+        for s in segs
+    ]
+    data_z = [arr if len(arr) else np.array([0.0]) for arr in data_z]
     mpl_ver = tuple(int(p) for p in matplotlib.__version__.split(".")[:2])
     box_kw = {"tick_labels": segs} if mpl_ver >= (3, 9) else {"labels": segs}
 
@@ -1246,6 +1344,19 @@ def _plot_morans_i_sensitivity(diag_df: pd.DataFrame, out_path: Path) -> None:
     plt.close(fig)
 
 
+def _explain_worse_than_benchmark(seg_name: str, delta_pp: float, model_name: str) -> str:
+    reasons = {
+        "Houses_SALE_builtup": "Evaluated on common-basis built-up subset (n=209) vs full benchmark (n=299) with higher per-sqft heterogeneity.",
+        "Houses_RENT": "Tiny sample (n=129 across 43 localities) with inner GroupKFold tuning over broader SAFE_X categorical/numeric set.",
+        "Shops_SALE": "Wide commercial heterogeneity (s²_pool=0.266) and unmodeled frontage/floor/footfall attributes outside SAFE_X.",
+        "Shops_RENT": "Small n (215) with unmodeled main-road/pre-leased attributes and wide dispersion; RidgeCV uses inner GroupKFold.",
+        "Plots_SALE": "Extreme unmodeled heterogeneity (NA/frontage/FSI not in SAFE_X) and skew inflating MAPE above 84% benchmark.",
+        "Flats_SALE_recent": "Inner GroupKFold alpha tuning and 2024+ deed recency filter (n=928 vs 964 benchmark).",
+        "Flats_RENT": "Inner GroupKFold alpha tuning and deed recency filter (n=501 vs 503 benchmark).",
+    }
+    return reasons.get(seg_name, f"Primary `{model_name}` trailed safe benchmark by {delta_pp:+.2f} pp under strict locality-grouped CV.")
+
+
 def _render_summary_md(
     metadata: dict[str, Any],
     diagnostics_status: list[dict[str, Any]],
@@ -1256,16 +1367,19 @@ def _render_summary_md(
     temporal_by_seg: dict[str, Any],
     houses_total_sens: dict[str, Any],
     basis_sens_by_seg: dict[str, Any],
+    mixed_conv_by_seg: dict[str, Any],
+    verified_refs: dict[str, Any],
 ) -> str:
+    atc = verified_refs["ask_to_close_flats_ecological_ref"]
     lines = [
-        "# Pillar 2 — Phase 2: Asset-Specific Hedonic Valuation, Diagnostics & Value-Trap Classifier",
+        "# Pillar 2 — Phase 2.1: Asset-Specific Hedonic Valuation, Diagnostics & Value-Trap Classifier",
         "",
         f"- **Generated (UTC):** `{metadata['generated_at_utc']}`",
         f"- **RNG Seed:** `{metadata['seed']}`",
-        f"- **CV Policy:** `{CV_POLICY}`",
+        f"- **CV Policy:** `{CV_POLICY}` (inner `RidgeCV` tuning uses `GroupKFold` on locality; zero row-level CV anywhere)",
         f"- **Packages:** `sklearn={metadata['packages'].get('sklearn')}`, `statsmodels={metadata['packages'].get('statsmodels')}`, `matplotlib={metadata['packages'].get('matplotlib')}`",
         "",
-        "> **Critical Limitations:** Data tells the story. In-sample shrunk locality residuals are **NOT** unseen-locality prediction errors. Flats ask-to-close ratio (`0.799`, CI `0.724–0.878`, 29 localities) is ecological, never a per-unit haircut. Houses implied yield is LOW trust (`1.96%` total-basis vs `2.99%` builtup-ppsf, `τ=0.000`). Diagnostic `p < 0.05` values are warnings only, never proof of model adequacy or failure. Trust-tier and trap thresholds are **`POLICY`**, not empirical truths.",
+        f"> **Critical Limitations:** Data tells the story. Locality residuals & trap scores use **OOF primary-model residuals** (asking-basis adjusted for Flats), NOT in-sample OLS fits. Flats ask-to-close ratio (`{atc['ratio']:.3f}`, CI `{atc['ci95'][0]:.3f}–{atc['ci95'][1]:.3f}`, `{atc['n_localities']}` localities; loaded from `{verified_refs['phase1_source']}`) is ecological, never a per-unit haircut. Diagnostic `p < 0.05` values are warnings only, never proof of adequacy or failure. Trust-tier and trap thresholds are **`POLICY`**, not empirical truths.",
         "",
         "## Diagnostic Status Table",
         "| Check | Status | Metric |",
@@ -1281,6 +1395,7 @@ def _render_summary_md(
         "|---|---|---:|---|---:|---:|---:|---:|---:|---|",
     ])
     prim = cv_df[cv_df["is_primary"]].sort_values("segment")
+    worse_lines: list[str] = []
     for r in prim.itertuples():
         delta = r.mape_pct - r.benchmark_best_safe_mape_pct
         th = temporal_by_seg[r.segment]["status"]
@@ -1289,6 +1404,21 @@ def _render_summary_md(
             f"{r.mape_pct:.2f}% | {r.mdape_pct:.2f}% | {r.r2_log:.3f} | {r.benchmark_best_safe_mape_pct:.1f}% ({r.benchmark_best_safe_label}) | "
             f"{delta:+.2f} pp | `{th}` |"
         )
+        if delta > 0.0:
+            worse_lines.append(f"- **{r.segment} ({delta:+.2f} pp):** {_explain_worse_than_benchmark(r.segment, delta, r.model)}")
+
+    if worse_lines:
+        lines.extend(["", "### Worse-Than-Benchmark Disclosures", *worse_lines])
+
+    lines.extend([
+        "",
+        "### MixedLM Convergence Disclosure (Non-Converged Folds → Deterministic `Ridge(alpha=10)` Fallback)",
+        "| Segment | Folds Converged | All Converged |",
+        "|---|---:|---|",
+    ])
+    for seg_name in sorted(mixed_conv_by_seg.keys()):
+        mc = mixed_conv_by_seg[seg_name]
+        lines.append(f"| {seg_name} | {mc['folds_converged']}/{mc['folds_total']} | {mc['all_converged']} |")
 
     lines.extend([
         "",
@@ -1322,31 +1452,35 @@ def _render_summary_md(
 
     lines.extend([
         "",
-        "## 3. Quantile Coverage & Conformal Prediction Bands (`P10 / P50 / P90`)",
-        "| Segment | Raw 80% Cov | Conformal Widened | Final 80% Cov | Med Width (P90/P10) | OOF Unseen SD | Phase 1.5 Within-Loc SD | Status |",
-        "|---|---:|---|---:|---:|---:|---:|---|",
+        "## 3. Quantile Coverage & Cross-Conformal Prediction Bands (`P10 / P50 / P90`)",
+        f"- **Quantile Estimator:** **`QuantileRegressor`**-based (`solver=\"highs\"`, `alpha=0.05`, pointwise monotonicity enforced). Cross-conformal widening triggers when raw OOF 80% coverage `< {CONFORMAL_COVERAGE_FLOOR*100:.0f}%`.",
+        "",
+        "| Segment | Raw 80% Cov | Conformal Widened | Final 80% Cov | Pad (log med) | Med Width (P90/P10) | OOF Unseen SD | Phase 1.5 Within-Loc SD | Status |",
+        "|---|---:|---|---:|---:|---:|---:|---:|---|",
     ])
     for r in q_df.itertuples():
         lines.append(
             f"| {r.segment} | {r.raw_band80_coverage*100:.1f}% | {r.conformal_widened} | "
-            f"{r.final_band80_coverage*100:.1f}% | {r.final_med_width_ratio:.2f}× | "
+            f"{r.final_band80_coverage*100:.1f}% | {r.conformal_pad_log_median:.3f} | {r.final_med_width_ratio:.2f}× | "
             f"{r.oof_unseen_loc_resid_sd_log:.3f} | {r.phase1_5_within_loc_med_log_sd:.3f} | `{r.band_status}` |"
         )
 
     lines.extend([
         "",
-        "## 4. Value-Trap Sensitivity & Trust Tiers (`POLICY` Thresholds)",
-        "| Segment | Localities | Trap @ z≤-0.8 | Trap @ z≤-1.0 | Trap @ z≤-1.25 | HIGH | MEDIUM | LOW | ABSTAIN |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "## 4. Value-Trap Sensitivity & Trust Tiers (OOF Primary Asking-Basis Residuals; `POLICY` Thresholds)",
+        "| Segment | Localities | EB τ_resid | Trap @ z≤-0.8 | Trap @ z≤-1.0 | Trap @ z≤-1.25 | ABSTAIN_TAU_ZERO | HIGH | MEDIUM | LOW | ABSTAIN |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ])
     for seg in sorted(loc_df["segment"].unique().tolist()):
         sub = loc_df[loc_df["segment"] == seg]
+        tau_r = float(sub["eb_tau_resid"].iloc[0])
         t08 = int((sub["trap_flag_z0p8"] == "TRAP_CANDIDATE").sum())
         t10 = int((sub["trap_flag_z1p0"] == "TRAP_CANDIDATE").sum())
         t125 = int((sub["trap_flag_z1p25"] == "TRAP_CANDIDATE").sum())
+        t_zero = int((sub["trap_flag_z1p0"] == "ABSTAIN_TAU_ZERO").sum())
         tc = sub["trust_tier"].value_counts().to_dict()
         lines.append(
-            f"| {seg} | {len(sub)} | {t08} | {t10} | {t125} | "
+            f"| {seg} | {len(sub)} | {tau_r:.4f} | {t08} | {t10} | {t125} | {t_zero} | "
             f"{tc.get('HIGH', 0)} | {tc.get('MEDIUM', 0)} | {tc.get('LOW', 0)} | {tc.get('ABSTAIN', 0)} |"
         )
 
@@ -1374,6 +1508,7 @@ def run_phase2_hedonic_valuation(
     allowlist_df = load_safe_feature_allowlist(data_dir)
     loc_coords = load_locality_features_safe(data_dir)
     benchmarks = _load_safe_benchmarks(data_dir)
+    verified_refs = load_verified_prior_refs()
 
     cv_rows: list[dict[str, Any]] = []
     comp_rows: list[dict[str, Any]] = []
@@ -1387,6 +1522,7 @@ def run_phase2_hedonic_valuation(
     basis_sens_by_seg: dict[str, Any] = {}
     spatial_influence_by_seg: dict[str, Any] = {}
     fold_eb_by_seg: dict[str, Any] = {}
+    mixed_conv_by_seg: dict[str, Any] = {}
     houses_total_sens: dict[str, Any] = {}
 
     for spec in SEGMENT_SPECS:
@@ -1446,20 +1582,26 @@ def run_phase2_hedonic_valuation(
         cv_with = _fit_predict_grouped_cv(df, y_log, spec, allowlist_df, include_asr=True, seed=seed)
         cv_no = _fit_predict_grouped_cv(df, y_log, spec, allowlist_df, include_asr=False, seed=seed)
         fold_eb_by_seg[seg_name] = cv_with["fold_eb_records"]
+        mixed_conv_by_seg[seg_name] = {
+            "per_fold_converged": cv_with["mixed_per_fold_converged"],
+            "folds_converged": cv_with["mixed_folds_converged_count"],
+            "folds_total": cv_with["mixed_folds_total"],
+            "all_converged": cv_with["mixed_all_converged"],
+        }
 
-        candidates: list[tuple[str, np.ndarray, dict[str, Any]]] = [
-            ("ols_fe", cv_with["oof"]["ols_fe"], {"ridge_alpha": None, "mixed_converged": None}),
-            ("ridge_fe", cv_with["oof"]["ridge_fe"], {"ridge_alpha": cv_with["ridge_median_alpha"], "mixed_converged": None}),
-            ("ridge_no_asr", cv_no["oof"]["ridge_fe"], {"ridge_alpha": cv_no["ridge_median_alpha"], "mixed_converged": None}),
-            ("mixed_lm", cv_with["oof"]["mixed_lm"], {"ridge_alpha": None, "mixed_converged": cv_with["mixed_all_converged"]}),
-            ("gbr", cv_with["oof"]["gbr"], {"ridge_alpha": None, "mixed_converged": None}),
+        candidates: list[tuple[str, np.ndarray, np.ndarray, dict[str, Any]]] = [
+            ("ols_fe", cv_with["oof"]["ols_fe"], cv_with["oof_asking"]["ols_fe"], {"ridge_alpha": None, "mixed_converged": None, "mixed_folds": ""}),
+            ("ridge_fe", cv_with["oof"]["ridge_fe"], cv_with["oof_asking"]["ridge_fe"], {"ridge_alpha": cv_with["ridge_median_alpha"], "mixed_converged": None, "mixed_folds": ""}),
+            ("ridge_no_asr", cv_no["oof"]["ridge_fe"], cv_no["oof_asking"]["ridge_fe"], {"ridge_alpha": cv_no["ridge_median_alpha"], "mixed_converged": None, "mixed_folds": ""}),
+            ("mixed_lm", cv_with["oof"]["mixed_lm"], cv_with["oof_asking"]["mixed_lm"], {"ridge_alpha": None, "mixed_converged": cv_with["mixed_all_converged"], "mixed_folds": f"{cv_with['mixed_folds_converged_count']}/{cv_with['mixed_folds_total']}"}),
+            ("gbr", cv_with["oof"]["gbr"], cv_with["oof_asking"]["gbr"], {"ridge_alpha": None, "mixed_converged": None, "mixed_folds": ""}),
         ]
 
-        scored = [(name, pred, meta, _metrics_dict(y_log, pred)) for name, pred, meta in candidates]
+        scored = [(name, pred, pred_ask, meta, _metrics_dict(y_log, pred)) for name, pred, pred_ask, meta in candidates]
         # Primary chosen strictly by lowest grouped-CV MAPE %, never in-sample fit
-        primary_name, primary_oof, _, primary_metrics = min(scored, key=lambda x: x[3]["mape_pct"])
+        primary_name, primary_oof, primary_oof_asking, _, primary_metrics = min(scored, key=lambda x: x[4]["mape_pct"])
 
-        for name, _, meta, m in scored:
+        for name, _, _, meta, m in scored:
             row = {
                 "segment": seg_name,
                 "estimand": spec["estimand"],
@@ -1476,6 +1618,7 @@ def run_phase2_hedonic_valuation(
                 "delta_vs_benchmark_pp": m["mape_pct"] - bench["best_safe_mape_pct"],
                 "ridge_median_alpha": meta["ridge_alpha"],
                 "mixed_converged": meta["mixed_converged"],
+                "mixed_folds_converged": meta["mixed_folds"],
             }
             cv_rows.append(row)
             comp_rows.append({
@@ -1494,9 +1637,8 @@ def run_phase2_hedonic_valuation(
         # Single-basis sensitivity (explicitly no SBA<->carpet conversion)
         pb = spec["primary_basis"]
         if spec["target_mode"] == "houses_builtup_ppsf":
-            # All 209 rows in Houses_SALE_builtup are already on computed BUILTUP_AREA common basis
             n_sb = n_rows
-            sb_mape = float(next(m["mape_pct"] for name, _, _, m in scored if name == "ridge_fe"))
+            sb_mape = float(next(m["mape_pct"] for name, _, _, _, m in scored if name == "ridge_fe"))
         elif "target_area_basis" in df.columns:
             sb_df = df[df["target_area_basis"].fillna("UNKNOWN").astype(str) == pb].reset_index(drop=True)
             if len(sb_df) >= 40 and sb_df["cv_fold_grouped_by_locality"].nunique() >= 2:
@@ -1524,30 +1666,24 @@ def run_phase2_hedonic_valuation(
         se_summary, ols_fit, exog, _ = _compute_se_comparison(df, y_log, num_c, cat_c, is_flats=is_flats)
         se_by_seg[seg_name] = se_summary
 
-        # Asking-basis residuals for locality shrinkage & value-trap classification
-        if is_flats:
-            X_full = _prepare_feature_frame(df, num_c, cat_c)
-            X_ask = _prepare_feature_frame(_to_asking_basis_frame(df, is_flats=True), num_c, cat_c)
-            pre_full = _make_preprocessor(num_c, cat_c)
-            X_f_t = pre_full.fit_transform(X_full)
-            X_a_t = pre_full.transform(X_ask)
-            reg_full = Ridge(alpha=cv_with["ridge_median_alpha"])
-            reg_full.fit(X_f_t, y_log)
-            asking_resid = y_log - reg_full.predict(X_a_t)
-        else:
-            asking_resid = y_log - np.asarray(ols_fit.fittedvalues, dtype=np.float64)
+        # OOF primary-model residuals (never in-sample OLS/Ridge residuals)
+        oof_primary_resid = y_log - primary_oof
+        oof_primary_asking_resid = y_log - primary_oof_asking
 
-        # Quantiles & conformal prediction bands
-        quant_info = _fit_oof_quantiles_and_conformal(df, y_log, primary_oof, num_c, cat_c, seg_name, seed=seed)
+        # Quantiles & cross-conformal prediction bands (< 77% triggers widening)
+        within_loc_sd = verified_refs["within_locality_median_log_sd_ref"][seg_name]
+        quant_info = _fit_oof_quantiles_and_conformal(
+            df, y_log, primary_oof, num_c, cat_c, seg_name, within_loc_sd=within_loc_sd, seed=seed
+        )
         quant_rows.append({k: v for k, v in quant_info.items() if k not in {"p10_final", "p50_final", "p90_final"}})
 
-        # Locality residuals, trap sensitivity, and POLICY trust tiers
-        loc_res_df = _classify_localities(df, asking_resid, seg_name, primary_metrics["mape_pct"], quant_info, pb)
+        # Locality residuals, trap sensitivity (ABSTAIN_TAU_ZERO if tau==0), and POLICY trust tiers
+        loc_res_df = _classify_localities(df, oof_primary_asking_resid, seg_name, primary_metrics["mape_pct"], quant_info, pb)
         loc_all_frames.append(loc_res_df)
 
-        # 6 residual diagnostics
+        # 6 residual diagnostics (subgroup bias & Moran's I strictly on OOF primary residuals)
         diag_rows, sub_rows, sp_inf = _run_residual_diagnostics(
-            df, np.asarray(ols_fit.resid, dtype=np.float64), ols_fit, exog, loc_res_df, loc_coords, quant_info, seg_name, seed=seed
+            df, np.asarray(ols_fit.resid, dtype=np.float64), oof_primary_resid, ols_fit, exog, loc_res_df, loc_coords, quant_info, seg_name, seed=seed
         )
         diag_all_rows.extend(diag_rows)
         subgroup_all_rows.extend(sub_rows)
@@ -1578,14 +1714,18 @@ def run_phase2_hedonic_valuation(
     conformal_segs = quant_df.loc[quant_df["conformal_widened"], "segment"].tolist()
     wide_segs = quant_df.loc[quant_df["band_status"] == "LOW_CONFIDENCE_WIDE_BAND", "segment"].tolist()
     abstain_total = int((loc_df["trust_tier"] == "ABSTAIN").sum())
+    mixed_all_conv_n = sum(1 for v in mixed_conv_by_seg.values() if v["all_converged"])
+    tau_zero_segs = sorted(loc_df.loc[loc_df["trap_flag_z1p0"] == "ABSTAIN_TAU_ZERO", "segment"].unique().tolist())
     diagnostics_status = [
         {"check": "Leakage allowlist enforcement (LeakageError)", "status": "PASS", "metric": "18_safe_feature_allowlist.csv enforced; zero target/reference cols in X"},
-        {"check": "Locality-grouped 5-fold CV disjointness", "status": "PASS", "metric": f"{CV_POLICY}; zero locality overlap across folds"},
+        {"check": "Locality-grouped 5-fold CV disjointness", "status": "PASS", "metric": f"{CV_POLICY}; inner RidgeCV uses GroupKFold on locality"},
         {"check": "In-fold EB shrinkage refit", "status": "PASS", "metric": "eb_shrink() refit inside every fold; full-sample EB never joined"},
-        {"check": "Quantile monotonicity P10 <= P50 <= P90", "status": "PASS", "metric": "Pointwise sorted ordering enforced on all 7 segments"},
-        {"check": "Conformal widening triggered (OOF 80% cov < 70%)", "status": "WARN" if conformal_segs else "PASS", "metric": ", ".join(conformal_segs) if conformal_segs else "None"},
+        {"check": "MixedLM convergence across segments", "status": "PASS" if mixed_all_conv_n == len(mixed_conv_by_seg) else "WARN", "metric": f"{mixed_all_conv_n} / {len(mixed_conv_by_seg)} segments converged all folds; non-converged folds fall back to Ridge(alpha=10)"},
+        {"check": "Quantile monotonicity P10 <= P50 <= P90", "status": "PASS", "metric": "QuantileRegressor(solver=highs,alpha=0.05) pointwise sorted ordering enforced on all 7 segments"},
+        {"check": f"Conformal widening triggered (OOF 80% cov < {CONFORMAL_COVERAGE_FLOOR*100:.0f}%)", "status": "WARN" if conformal_segs else "PASS", "metric": ", ".join(conformal_segs) if conformal_segs else "None"},
         {"check": "Low-confidence wide prediction bands (>2.2×)", "status": "WARN" if wide_segs else "PASS", "metric": ", ".join(wide_segs) if wide_segs else "None"},
-        {"check": "Temporal holdout coverage", "status": "REPORT", "metric": "Flats SALE evaluated (small pre-2026 n=29); all others TEMPORAL_NA_CROSS_SECTIONAL"},
+        {"check": "Trap ABSTAIN_TAU_ZERO segments (OOF EB tau=0)", "status": "REPORT" if tau_zero_segs else "PASS", "metric": ", ".join(tau_zero_segs) if tau_zero_segs else "None"},
+        {"check": "Temporal holdout coverage", "status": "REPORT", "metric": "Flats SALE evaluated (small pre-2026 n=29, GroupKFold RidgeCV); all others TEMPORAL_NA_CROSS_SECTIONAL"},
         {"check": "Houses SALE basis & yield warning", "status": "WARN", "metric": f"Primary=builtup_ppsf (n={houses_total_sens['n_builtup_primary']}); {houses_total_sens['n_missing_builtup_excluded']} rows excluded; Houses yield LOW trust"},
         {"check": "ABSTAIN locality-segment assignments (POLICY)", "status": "REPORT", "metric": f"{abstain_total} / {len(loc_df)} locality-segment rows assigned ABSTAIN"},
         {"check": "Plots / thin-market uncertainty", "status": "WARN", "metric": f"Plots_SALE primary MAPE={float(prim.loc[prim['segment']=='Plots_SALE','mape_pct'].iloc[0]):.1f}% (above ABSTAIN policy cap 65%)"},
@@ -1597,16 +1737,14 @@ def run_phase2_hedonic_valuation(
         "packages": _package_versions(),
         "seed": int(seed),
         "cv_policy": CV_POLICY,
+        "conformal_coverage_floor": CONFORMAL_COVERAGE_FLOOR,
         "trap_z_thresholds": list(TRAP_Z_THRESHOLDS),
         "policy_trust_thresholds": POLICY_TRUST_THRESHOLDS,
     }
     payload = {
         "metadata": metadata,
-        "verified_phase1_5_inputs": {
-            "eb_tau_ref": PHASE1_5_EB_TAU,
-            "within_locality_median_log_sd_ref": PHASE1_5_WITHIN_LOC_MED_LOG_SD,
-            "ask_to_close_flats_ecological_ref": {"ratio": 0.799, "ci95": [0.724, 0.878], "n_localities": 29},
-        },
+        "verified_phase1_5_inputs": verified_refs,
+        "mixed_lm_convergence_by_segment": mixed_conv_by_seg,
         "houses_total_price_sensitivity": houses_total_sens,
         "basis_sensitivity_by_segment": basis_sens_by_seg,
         "se_comparison_by_segment": se_by_seg,
@@ -1620,6 +1758,7 @@ def run_phase2_hedonic_valuation(
         _render_summary_md(
             metadata, diagnostics_status, cv_df, quant_df, loc_df,
             se_by_seg, temporal_by_seg, houses_total_sens, basis_sens_by_seg,
+            mixed_conv_by_seg, verified_refs,
         ),
         encoding="utf-8",
     )

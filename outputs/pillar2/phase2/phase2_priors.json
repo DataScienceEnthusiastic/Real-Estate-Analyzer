@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "generated_at_utc": "2026-12-26T06:30:03.443531+00:00",
+    "generated_at_utc": "2026-12-26T20:15:04.467474+00:00",
     "dataset_fingerprints_sha256": {
       "01_locality_features_model_safe.csv": "c607889afb7cf44bfa7ef2932894d6e7eb86583debf8920506897683a457c4a7",
       "08_locality_market_summary.csv": "ff20f271fab50bd9203a7dc58d4ee409d87545624c593195e672eb96bdf2eece",
@@ -24,6 +24,7 @@
     },
     "seed": 42,
     "cv_policy": "LOCALITY_GROUPED_5FOLD_ONLY_RANDOM_KFOLD_BANNED",
+    "conformal_coverage_floor": 0.77,
     "trap_z_thresholds": [
       -0.8,
       -1.0,
@@ -47,82 +48,170 @@
     }
   },
   "verified_phase1_5_inputs": {
-    "eb_tau_ref": {
-      "Flats_SALE_recent": 0.295,
-      "Flats_RENT": 0.25,
-      "Shops_SALE": 0.354,
-      "Shops_RENT": 0.382,
-      "Houses_RENT": 0.283,
-      "Plots_SALE": 0.635
-    },
+    "phase1_5_source": "U:/Projects_version2/real_estate/outputs/pillar2/phase1_5/phase1_5_priors.json",
+    "phase1_source": "U:/Projects_version2/real_estate/outputs/pillar2/phase1/phase1_priors.json",
     "within_locality_median_log_sd_ref": {
-      "Flats_SALE_recent": 0.2761,
-      "Flats_RENT": 0.2286,
-      "Shops_SALE": 0.4591,
-      "Shops_RENT": 0.4101,
-      "Houses_SALE_builtup": 0.4628,
-      "Houses_RENT": 0.3472,
-      "Plots_SALE": 0.5329
+      "Flats_SALE_recent": 0.27614867996612263,
+      "Flats_RENT": 0.2286232518027146,
+      "Shops_SALE": 0.4590623901499819,
+      "Shops_RENT": 0.4101069396138884,
+      "Houses_SALE_builtup": 0.46276363488044525,
+      "Houses_RENT": 0.34721082902600764,
+      "Plots_SALE": 0.5329209064131557
+    },
+    "eb_tau_ref": {
+      "Flats_SALE_recent": 0.2947894484761105,
+      "Flats_RENT": 0.250431903974584,
+      "Shops_SALE": 0.35449121788219873,
+      "Shops_RENT": 0.3816628359104642,
+      "Houses_RENT": 0.28302646733432457,
+      "Plots_SALE": 0.6350212407949205
     },
     "ask_to_close_flats_ecological_ref": {
-      "ratio": 0.799,
+      "ratio": 0.7990852041006409,
       "ci95": [
-        0.724,
-        0.878
+        0.7238855048764533,
+        0.8782217542771255
       ],
       "n_localities": 29
+    }
+  },
+  "mixed_lm_convergence_by_segment": {
+    "Flats_SALE_recent": {
+      "per_fold_converged": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "folds_converged": 0,
+      "folds_total": 5,
+      "all_converged": false
+    },
+    "Flats_RENT": {
+      "per_fold_converged": [
+        false,
+        true,
+        false,
+        false,
+        false
+      ],
+      "folds_converged": 1,
+      "folds_total": 5,
+      "all_converged": false
+    },
+    "Shops_SALE": {
+      "per_fold_converged": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "folds_converged": 0,
+      "folds_total": 5,
+      "all_converged": false
+    },
+    "Shops_RENT": {
+      "per_fold_converged": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "folds_converged": 0,
+      "folds_total": 5,
+      "all_converged": false
+    },
+    "Houses_SALE_builtup": {
+      "per_fold_converged": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "folds_converged": 0,
+      "folds_total": 5,
+      "all_converged": false
+    },
+    "Houses_RENT": {
+      "per_fold_converged": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "folds_converged": 0,
+      "folds_total": 5,
+      "all_converged": false
+    },
+    "Plots_SALE": {
+      "per_fold_converged": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "folds_converged": 0,
+      "folds_total": 5,
+      "all_converged": false
     }
   },
   "houses_total_price_sensitivity": {
     "n_builtup_primary": 209,
     "n_missing_builtup_excluded": 90,
     "n_total_sensitivity": 299,
-    "ridge_mape_pct": 55.33581933609797,
-    "ridge_mdape_pct": 35.45804284102977,
-    "ridge_r2_log": 0.6079907637002999
+    "ridge_mape_pct": 54.7170345227663,
+    "ridge_mdape_pct": 33.88155072213925,
+    "ridge_r2_log": 0.611621521722707
   },
   "basis_sensitivity_by_segment": {
     "Flats_SALE_recent": {
       "primary_basis": "RERA_CARPET",
       "n_unknown_basis": 33,
       "n_single_basis": 561,
-      "single_basis_mape_pct": 22.11488593074772
+      "single_basis_mape_pct": 20.194162870836635
     },
     "Flats_RENT": {
       "primary_basis": "RERA_CARPET",
       "n_unknown_basis": 38,
       "n_single_basis": 208,
-      "single_basis_mape_pct": 28.338033154513965
+      "single_basis_mape_pct": 25.25559636101345
     },
     "Shops_SALE": {
       "primary_basis": "RERA_CARPET",
       "n_unknown_basis": 0,
       "n_single_basis": 300,
-      "single_basis_mape_pct": 48.96384969345408
+      "single_basis_mape_pct": 48.626655123133446
     },
     "Shops_RENT": {
       "primary_basis": "RERA_CARPET",
       "n_unknown_basis": 0,
       "n_single_basis": 203,
-      "single_basis_mape_pct": 64.44266441524995
+      "single_basis_mape_pct": 54.71543466233223
     },
     "Houses_SALE_builtup": {
       "primary_basis": "BUILTUP_AREA",
       "n_unknown_basis": 0,
       "n_single_basis": 209,
-      "single_basis_mape_pct": 56.76607841023492
+      "single_basis_mape_pct": 50.42615905640852
     },
     "Houses_RENT": {
       "primary_basis": "BUILTUP_AREA",
       "n_unknown_basis": 0,
       "n_single_basis": 90,
-      "single_basis_mape_pct": 37.182968763196996
+      "single_basis_mape_pct": 37.182968763197
     },
     "Plots_SALE": {
       "primary_basis": "PLOT_AREA",
       "n_unknown_basis": 0,
       "n_single_basis": 445,
-      "single_basis_mape_pct": 100.65084895747167
+      "single_basis_mape_pct": 105.29358303486511
     }
   },
   "se_comparison_by_segment": {
@@ -234,13 +323,14 @@
       "status": "EVALUATED_SMALL_TRAIN_N_WARNING",
       "train_period": "2024-2025 REGISTERED_TRANSACTION",
       "test_period": "2026 REGISTERED_TRANSACTION",
+      "cv_tuning": "inner GroupKFold on locality",
       "n_train": 29,
       "n_test": 103,
-      "mape_pct": 40.3359826205451,
-      "mdape_pct": 33.70173663110847,
-      "r2_log": -0.33753204209525545,
-      "rmse_log": 0.5497035247527192,
-      "mae_log": 0.4226108363214667
+      "mape_pct": 35.63539712040671,
+      "mdape_pct": 28.414084319300276,
+      "r2_log": 0.26024896179558243,
+      "rmse_log": 0.4088078399870593,
+      "mae_log": 0.3478958848473726
     },
     "Flats_RENT": {
       "status": "TEMPORAL_NA_CROSS_SECTIONAL",
@@ -271,21 +361,21 @@
     "Flats_SALE_recent": {
       "moran_idw": {
         "k_3": {
-          "morans_i": -0.1946794145480383,
+          "morans_i": -0.12164382071543507,
           "expected_i": -0.023809523809523808,
-          "p_perm": 0.086,
+          "p_perm": 0.28,
           "k": 3.0
         },
         "k_5": {
-          "morans_i": -0.18140690444065558,
+          "morans_i": -0.11376634396720862,
           "expected_i": -0.023809523809523808,
-          "p_perm": 0.039,
+          "p_perm": 0.231,
           "k": 5.0
         },
         "k_8": {
-          "morans_i": -0.1506768134994927,
+          "morans_i": -0.10785232499704357,
           "expected_i": -0.023809523809523808,
-          "p_perm": 0.029,
+          "p_perm": 0.141,
           "k": 8.0
         }
       },
@@ -330,21 +420,21 @@
     "Flats_RENT": {
       "moran_idw": {
         "k_3": {
-          "morans_i": -0.16046750747468372,
+          "morans_i": -0.05732060499287898,
           "expected_i": -0.023809523809523808,
-          "p_perm": 0.19,
+          "p_perm": 0.637,
           "k": 3.0
         },
         "k_5": {
-          "morans_i": -0.1693705464569053,
+          "morans_i": -0.06770816065918432,
           "expected_i": -0.023809523809523808,
-          "p_perm": 0.071,
+          "p_perm": 0.509,
           "k": 5.0
         },
         "k_8": {
-          "morans_i": -0.12966524643277078,
+          "morans_i": -0.07215037796910388,
           "expected_i": -0.023809523809523808,
-          "p_perm": 0.078,
+          "p_perm": 0.393,
           "k": 8.0
         }
       },
@@ -389,21 +479,21 @@
     "Shops_SALE": {
       "moran_idw": {
         "k_3": {
-          "morans_i": -0.34951826677443004,
+          "morans_i": -0.1755435271607222,
           "expected_i": -0.023809523809523808,
-          "p_perm": 0.004,
+          "p_perm": 0.127,
           "k": 3.0
         },
         "k_5": {
-          "morans_i": -0.2687638077157541,
+          "morans_i": -0.1298639886017465,
           "expected_i": -0.023809523809523808,
-          "p_perm": 0.005,
+          "p_perm": 0.159,
           "k": 5.0
         },
         "k_8": {
-          "morans_i": -0.1810236248868203,
+          "morans_i": -0.11115730682671746,
           "expected_i": -0.023809523809523808,
-          "p_perm": 0.01,
+          "p_perm": 0.129,
           "k": 8.0
         }
       },
@@ -448,21 +538,21 @@
     "Shops_RENT": {
       "moran_idw": {
         "k_3": {
-          "morans_i": 0.0,
+          "morans_i": -0.21203448256951063,
           "expected_i": -0.023809523809523808,
-          "p_perm": 1.0,
+          "p_perm": 0.065,
           "k": 3.0
         },
         "k_5": {
-          "morans_i": 0.0,
+          "morans_i": -0.14632969795275583,
           "expected_i": -0.023809523809523808,
-          "p_perm": 1.0,
+          "p_perm": 0.112,
           "k": 5.0
         },
         "k_8": {
-          "morans_i": 0.0,
+          "morans_i": -0.10542890547310876,
           "expected_i": -0.023809523809523808,
-          "p_perm": 1.0,
+          "p_perm": 0.156,
           "k": 8.0
         }
       },
@@ -507,21 +597,21 @@
     "Houses_SALE_builtup": {
       "moran_idw": {
         "k_3": {
-          "morans_i": -0.12297933579221243,
+          "morans_i": -0.13622805775017408,
           "expected_i": -0.023809523809523808,
-          "p_perm": 0.321,
+          "p_perm": 0.231,
           "k": 3.0
         },
         "k_5": {
-          "morans_i": -0.16564899349818532,
+          "morans_i": -0.14738742820726808,
           "expected_i": -0.023809523809523808,
-          "p_perm": 0.061,
+          "p_perm": 0.119,
           "k": 5.0
         },
         "k_8": {
-          "morans_i": -0.14683627444489217,
+          "morans_i": -0.11857707059883396,
           "expected_i": -0.023809523809523808,
-          "p_perm": 0.035,
+          "p_perm": 0.093,
           "k": 8.0
         }
       },
@@ -566,21 +656,21 @@
     "Houses_RENT": {
       "moran_idw": {
         "k_3": {
-          "morans_i": 0.0,
+          "morans_i": -0.20738629977716394,
           "expected_i": -0.023809523809523808,
-          "p_perm": 1.0,
+          "p_perm": 0.057,
           "k": 3.0
         },
         "k_5": {
-          "morans_i": 0.0,
+          "morans_i": -0.19946551582493055,
           "expected_i": -0.023809523809523808,
-          "p_perm": 1.0,
+          "p_perm": 0.03,
           "k": 5.0
         },
         "k_8": {
-          "morans_i": 0.0,
+          "morans_i": -0.1485469216230122,
           "expected_i": -0.023809523809523808,
-          "p_perm": 1.0,
+          "p_perm": 0.03,
           "k": 8.0
         }
       },
@@ -625,21 +715,21 @@
     "Plots_SALE": {
       "moran_idw": {
         "k_3": {
-          "morans_i": -0.37184951892710105,
+          "morans_i": -0.19724963880609658,
           "expected_i": -0.02702702702702703,
-          "p_perm": 0.003,
+          "p_perm": 0.109,
           "k": 3.0
         },
         "k_5": {
-          "morans_i": -0.2539878621774418,
+          "morans_i": -0.1432419028732892,
           "expected_i": -0.02702702702702703,
-          "p_perm": 0.006,
+          "p_perm": 0.137,
           "k": 5.0
         },
         "k_8": {
-          "morans_i": -0.19377616392449898,
+          "morans_i": -0.11351130246275196,
           "expected_i": -0.02702702702702703,
-          "p_perm": 0.007,
+          "p_perm": 0.162,
           "k": 8.0
         }
       },
@@ -1022,7 +1112,7 @@
     {
       "check": "Locality-grouped 5-fold CV disjointness",
       "status": "PASS",
-      "metric": "LOCALITY_GROUPED_5FOLD_ONLY_RANDOM_KFOLD_BANNED; zero locality overlap across folds"
+      "metric": "LOCALITY_GROUPED_5FOLD_ONLY_RANDOM_KFOLD_BANNED; inner RidgeCV uses GroupKFold on locality"
     },
     {
       "check": "In-fold EB shrinkage refit",
@@ -1030,24 +1120,34 @@
       "metric": "eb_shrink() refit inside every fold; full-sample EB never joined"
     },
     {
-      "check": "Quantile monotonicity P10 <= P50 <= P90",
-      "status": "PASS",
-      "metric": "Pointwise sorted ordering enforced on all 7 segments"
+      "check": "MixedLM convergence across segments",
+      "status": "WARN",
+      "metric": "0 / 7 segments converged all folds; non-converged folds fall back to Ridge(alpha=10)"
     },
     {
-      "check": "Conformal widening triggered (OOF 80% cov < 70%)",
+      "check": "Quantile monotonicity P10 <= P50 <= P90",
       "status": "PASS",
-      "metric": "None"
+      "metric": "QuantileRegressor(solver=highs,alpha=0.05) pointwise sorted ordering enforced on all 7 segments"
+    },
+    {
+      "check": "Conformal widening triggered (OOF 80% cov < 77%)",
+      "status": "WARN",
+      "metric": "Houses_SALE_builtup, Houses_RENT"
     },
     {
       "check": "Low-confidence wide prediction bands (>2.2\u00d7)",
       "status": "WARN",
-      "metric": "Shops_SALE, Shops_RENT, Houses_SALE_builtup, Houses_RENT, Plots_SALE"
+      "metric": "Shops_SALE, Shops_RENT, Plots_SALE"
+    },
+    {
+      "check": "Trap ABSTAIN_TAU_ZERO segments (OOF EB tau=0)",
+      "status": "PASS",
+      "metric": "None"
     },
     {
       "check": "Temporal holdout coverage",
       "status": "REPORT",
-      "metric": "Flats SALE evaluated (small pre-2026 n=29); all others TEMPORAL_NA_CROSS_SECTIONAL"
+      "metric": "Flats SALE evaluated (small pre-2026 n=29, GroupKFold RidgeCV); all others TEMPORAL_NA_CROSS_SECTIONAL"
     },
     {
       "check": "Houses SALE basis & yield warning",
